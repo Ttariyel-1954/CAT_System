@@ -1,0 +1,403 @@
+
+library(shiny)
+library(RSQLite)
+library(DBI)
+library(shinythemes)
+library(plotly)
+
+# Təsvirləri hazırlamaq üçün funksiya - daha yaxşı ölçülərlə
+generateMathPlot <- function() {
+  par(mar = c(4, 4, 2, 2)) # Kənarları tənzimlə
+  curve(x^2, from=-2, to=2, xlab="x", ylab="y", 
+        col="blue", lwd=2, cex.lab=1.2, cex.axis=1.2, cex.main=1.5)
+  grid()
+}
+
+generateCircleImage <- function() {
+  par(mar = c(4, 4, 2, 2))
+  plot(0, 0, type="n", pch=20, xlim=c(-1.5, 1.5), ylim=c(-1.5, 1.5), 
+       xlab="x", ylab="y", main="Dairə", cex.lab=1.2, cex.axis=1.2, cex.main=1.5)
+  # Dairə çək
+  theta <- seq(0, 2*pi, length.out=100)
+  x <- cos(theta)
+  y <- sin(theta)
+  polygon(x, y, col=rgb(0,0,1,0.3), border="blue", lwd=2)
+  # Radiusu göstər
+  segments(0, 0, 1, 0, col="red", lwd=2)
+  text(0.5, 0.1, "r = 1", col="red", cex=1.5)
+  grid()
+}
+
+generateTriangleImage <- function() {
+  par(mar = c(4, 4, 2, 2))
+  plot(c(0, 1, 0.5), c(0, 0, 1), type="n", xlim=c(-0.5, 1.5), ylim=c(-0.5, 1.5), 
+       xlab="x", ylab="y", main="Üçbucaq", cex.lab=1.2, cex.axis=1.2, cex.main=1.5)
+  # Koordinat toru çək
+  grid()
+  # Üçbucaq çək
+  polygon(c(0, 1, 0.5), c(0, 0, 1), col=rgb(0,1,0,0.3), border="darkgreen", lwd=2)
+  
+  # Tərəfləri işarələ
+  text(0.5, -0.1, "1", col="black", cex=1.2)
+  text(0.75, 0.5, "1", col="black", cex=1.2, srt=63)
+  text(0.25, 0.5, "1", col="black", cex=1.2, srt=-63)
+  # Sahə sualı
+  text(0.5, 0.3, "S = ?", col="red", cex=1)
+}
+
+initDB <- function() {
+  # SQLite verilənlər bazasını qur
+  con <- dbConnect(RSQLite::SQLite(), "test_results.db")
+  
+  # Əgər cədvəl mövcud deyilsə, yarat
+  if (!dbExistsTable(con, "results")) {
+    dbExecute(con, "CREATE TABLE results (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              username TEXT,
+              score INTEGER,
+              total INTEGER,
+              date TEXT
+    )")
+  }
+  
+  dbDisconnect(con)
+}
+
+# Verilənlər bazasına nəticələri yazmaq
+saveResults <- function(username, score, total) {
+  con <- dbConnect(RSQLite::SQLite(), "test_results.db")
+  
+  # Nəticələri daxil et
+  dbExecute(con, "INSERT INTO results (username, score, total, date) VALUES (?, ?, ?, datetime('now'))",
+            params = list(username, score, total))
+  
+  dbDisconnect(con)
+}
+
+# Verilənlər bazasını yaradaq
+initDB()
+
+# Sualları hazırlayaq (tam versiya)
+questions <- list(
+  list(
+    question = "2 + 2 = ?",
+    options = c("3", "4", "5", "6"),
+    correct = "4",
+    image = NULL
+  ),
+  list(
+    question = "Şəkildə göstərilən funksiya hansıdır?",
+    options = c("y = x", "y = x²", "y = x³", "y = 2x"),
+    correct = "y = x²",
+    image = "plot1"
+  ),
+  list(
+    question = "Radiusu 1 olan dairənin sahəsi neçədir?",
+    options = c("π", "2π", "π²", "3π"),
+    correct = "π",
+    image = "plot2"
+  ),
+  list(
+    question = "Tərəfləri 1, 1 və √2 olan üçbucağın sahəsi nədir?",
+    options = c("0.5", "1", "√2/2", "√3/2"),
+    correct = "0.5",
+    image = "plot3"
+  ),
+  list(
+    question = "lim_{x→0} (sin(x)/x) = ?",
+    options = c("0", "1", "∞", "Limit yoxdur"),
+    correct = "1",
+    image = NULL
+  ),
+  list(
+    question = "∫x²dx = ?",
+    options = c("x³", "x³/2", "x³/3", "x³/3+C"),
+    correct = "x³/3+C",
+    image = NULL
+  ),
+  list(
+    question = "Bir vektor sahəsinin rotoru (curl) sıfırdırsa, o vektor sahəsi necə adlanır?",
+    options = c("Divergent", "Potensiallı", "Solenoidal", "Harmonik"),
+    correct = "Potensiallı",
+    image = NULL
+  ),
+  list(
+    question = "Riyazi induksiya prinsipi hansı çoxluq üçün keçərlidir?",
+    options = c("Həqiqi ədədlər", "Rasional ədədlər", "Tam ədədlər", "Natural ədədlər"),
+    correct = "Natural ədədlər",
+    image = NULL
+  )
+)
+
+# UI tərtibatı
+ui <- fluidPage(
+  theme = shinytheme("flatly"),
+  tags$head(
+    tags$style(HTML("
+      .question-panel {
+        margin-bottom: 25px;
+        border-radius: 10px;
+        box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+      }
+      .plot-container {
+        background: #f9f9f9;
+        border-radius: 8px;
+        padding: 10px;
+        margin-bottom: 15px;
+        text-align: center;
+      }
+      .test-header {
+        background-color: #4a86e8;
+        color: white;
+        padding: 20px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+      }
+      .radio-options label {
+        font-size: 16px;
+        margin-left: 5px;
+      }
+      .result-value {
+        font-size: 22px;
+        font-weight: bold;
+      }
+    "))
+  ),
+  
+  # Test başlığı
+  div(class = "test-header",
+      h1("Riyaziyyat Testi", align = "center"),
+      p("Bu testin məqsədi riyazi anlayışlarınızı yoxlamaqdır.", align = "center")
+  ),
+  
+  # İstifadəçi adı girişi
+  wellPanel(
+    style = "background-color: #f0f8ff; border-radius: 10px;",
+    h3("Test məlumatları"),
+    textInput("username", "Adınızı daxil edin:", ""),
+    actionButton("start", "Testi Başlat", 
+                 class = "btn-primary btn-lg", 
+                 style = "width: 100%; margin-top: 15px;")
+  ),
+  
+  # Test paneli (başlanğıcda gizli)
+  conditionalPanel(
+    condition = "input.start !== 0",
+    
+    # Suallar paneli
+    wellPanel(
+      style = "background-color: #f5f5f5; padding: 20px; border-radius: 10px;",
+      uiOutput("questionsPanel")
+    ),
+    
+    # Testi bitir düyməsi
+    div(
+      style = "text-align: center; margin: 30px 0;",
+      actionButton("submit", "Testi Bitir və Nəticəni Gör", 
+                   class = "btn-success btn-lg", 
+                   style = "padding: 15px 30px; font-size: 18px;")
+    )
+  ),
+  
+  # Nəticələr paneli (başlanğıcda gizli)
+  conditionalPanel(
+    condition = "input.submit !== 0",
+    wellPanel(
+      style = "background-color: #e6f7ff; padding: 30px; border-radius: 10px;",
+      h2("Test Nəticələri", align = "center"),
+      hr(),
+      div(
+        style = "text-align: center;",
+        verbatimTextOutput("results"),
+        style = "font-size: 18px; background-color: white; padding: 20px; border-radius: 5px; margin: 20px 0;"
+      ),
+      div(
+        style = "margin: 30px 0;",
+        plotOutput("resultsPlot", height = "400px")
+      )
+      #div(
+      #style = "text-align: center; margin-top: 30px;",
+      #actionButton("restart", "Yenidən Başla", 
+      #class = "btn-info btn-lg",
+      #style = "padding: 15px 30px; font-size: 18px;")
+      #)
+    )
+  )
+)
+
+# Server funksiyası
+server <- function(input, output, session) {
+  
+  # Reaktiv dəyişənlər
+  userAnswers <- reactiveValues()
+  testSubmitted <- reactiveVal(FALSE)
+  
+  # Testi başlatmaq
+  observeEvent(input$start, {
+    if (input$username == "") {
+      showNotification("Zəhmət olmasa adınızı daxil edin!", type = "error", duration = 5)
+    } else {
+      # Bütün sualları render etmək
+      output$questionsPanel <- renderUI({
+        tagList(
+          h3("Bütün sualları cavablandırın:", style = "margin-bottom: 25px;"),
+          lapply(1:length(questions), function(i) {
+            question <- questions[[i]]
+            
+            # Qrafik varsa göstər
+            imageOutput <- NULL
+            if (!is.null(question$image)) {
+              imageOutputId <- paste0("image", i)
+              imageOutput <- div(
+                class = "plot-container", 
+                plotOutput(imageOutputId, height = "300px", width = "30%")
+              )
+              
+              # Hər qrafiki render et
+              local({
+                j <- i
+                img_type <- question$image
+                output[[paste0("image", j)]] <- renderPlot({
+                  if (img_type == "plot1") {
+                    generateMathPlot()
+                  } else if (img_type == "plot2") {
+                    generateCircleImage()
+                  } else if (img_type == "plot3") {
+                    generateTriangleImage()
+                  }
+                }, res = 120) # Şəkilin keyfiyyətini artır
+              })
+            }
+            
+            wellPanel(
+              class = "question-panel",
+              style = "background-color: #ffffff; padding: 20px;",
+              tags$div(
+                style = "border-left: 5px solid #4a86e8; padding-left: 15px;",
+                h4(paste0(i, ". ", question$question), style = "color: #333; font-weight: bold;")
+              ),
+              imageOutput,
+              div(
+                class = "radio-options",
+                radioButtons(
+                  inputId = paste0("q", i),
+                  label = "Cavabınızı seçin:",
+                  choices = question$options,
+                  selected = character(0)
+                )
+              ),
+              div(
+                style = "text-align: right;",
+                conditionalPanel(
+                  condition = paste0("input.q", i, " !== null"),
+                  icon("check-circle", style = "color: green;")
+                )
+              )
+            )
+          })
+        )
+      })
+    }
+  })
+  
+  # Testi bitir və nəticələri göstər
+  observeEvent(input$submit, {
+    if (!testSubmitted()) {
+      # Bütün cavabları yoxla
+      score <- 0
+      total <- length(questions)
+      answered <- 0
+      
+      for (i in 1:total) {
+        answerInputId <- paste0("q", i)
+        if (!is.null(input[[answerInputId]])) {
+          answered <- answered + 1
+          userAnswers[[answerInputId]] <- input[[answerInputId]]
+          if (input[[answerInputId]] == questions[[i]]$correct) {
+            score <- score + 1
+          }
+        }
+      }
+      
+      # Əgər bütün suallar cavablanmayıbsa, xəbərdarlıq göstər
+      if (answered < total) {
+        showNotification(paste("Diqqət! Siz yalnız", answered, "sual cavablandırmısınız,", total-answered, "sual qalıb."), 
+                         type = "warning", duration = 5)
+      }
+      
+      # Nəticələri saxla
+      saveResults(input$username, score, total)
+      
+      # Nəticələri göstər
+      output$results <- renderText({
+        percentage <- round(score/total * 100)
+        result_text <- paste0(
+          "Testin nəticəsi:\n\n",
+          "Ad: ", input$username, "\n",
+          "Doğru cavablar: ", score, "/", total, "\n",
+          "Nəticə: ", percentage, "%\n"
+        )
+        
+        # Əlavə mətn əlavə et
+        if (percentage >= 90) {
+          result_text <- paste0(result_text, "\nƏla nəticə! Riyaziyyat bacarıqlarınız çox yüksəkdir!")
+        } else if (percentage >= 70) {
+          result_text <- paste0(result_text, "\nYaxşı nəticə. Riyaziyyat anlayışlarınız yaxşıdır.")
+        } else if (percentage >= 50) {
+          result_text <- paste0(result_text, "\nOrta nəticə. Riyaziyyat biliklərini daha da gücləndirməlisiniz.")
+        } else {
+          result_text <- paste0(result_text, "\nZəif nəticə. Riyaziyyatı daha çox təcrübə etməlisiniz.")
+        }
+        
+        return(result_text)
+      })
+      
+      # Nəticələrin qrafikini göstər
+      output$resultsPlot <- renderPlot({
+        # İki əsas panel oluştur
+        par(mfrow=c(1,2), mar=c(5,4,4,2)+0.1)
+        
+        # Doğru/yanlış diaqramı
+        barplot(c(score, total-score), 
+                names.arg = c("Doğru", "Yanlış"),
+                col = c("forestgreen", "firebrick"),
+                main = "Doğru və Yanlış Cavablar",
+                ylab = "Cavabların sayı",
+                ylim = c(0, total + 1),
+                border = "white",
+                cex.names = 1.3)
+        text(0.7, score/2, score, col = "white", cex = 2)
+        text(1.9, (total-score)/2, total-score, col = "white", cex = 2)
+        
+        # Faiz dairə diaqramı
+        percentage <- score/total * 100
+        pct <- c(percentage, 100-percentage)
+        pie(pct, 
+            labels = c(paste0(round(percentage), "%"), paste0(round(100-percentage), "%")),
+            col = c("forestgreen", "firebrick"),
+            main = "Ümumi nəticə",
+            cex = 1.2)
+        legend("bottomleft", c("Doğru", "Yanlış"), fill = c("forestgreen", "firebrick"), cex = 1.2)
+      }, height = 400, res = 100)
+      
+      testSubmitted(TRUE)
+    }
+  })
+  
+  # Testi yenidən başla
+  observeEvent(input$restart, {
+    testSubmitted(FALSE)
+    session$reload()
+  })
+}
+
+# Shiny tətbiqini başlat
+shinyApp(ui = ui, server = server)
+
+## con <- dbConnect(SQLite(), "test_results.db")
+## dbListTables(con)
+## dbReadTable(con, "results")
+## dbReadTable(con, "sqlite_sequence")
+## datatable(dbReadTable(con, "results"))
+## dbRemoveTable(con, "results")
+## dbDisconnect(con)

@@ -1,0 +1,962 @@
+cd ~/Desktop/CAT_Noyabr
+
+cat > app.R << 'EOF'
+# ============================================================================
+# CAT SYSTEM - Computer Adaptive Testing
+# Tam Müstəqil Versiya - SQLite + catR
+# ============================================================================
+
+library(shiny)
+library(shinyjs)
+library(plotly)
+library(DT)
+library(openxlsx)
+library(RSQLite)
+library(dplyr)
+library(catR)
+
+# ============================================================================
+# 1. KONFİQURASİYA
+# ============================================================================
+
+CAT_SETTINGS <- list(
+  initial_theta = 0.0,
+  initial_se = 2.0,
+  max_items = 15,
+  target_se = 0.3,
+  db_path = "cat_local.db"
+)
+
+SCORE_SCALING <- list(
+  mean = 500,
+  sd = 100,
+  min = 200,
+  max = 800
+)
+
+SCHOOLS <- list(
+  liseylər = c(
+    "Bakı Avropa Liseyı",
+    "Tərtər Respublika Liseyı", 
+    "Gəncə Humanitar Liseyı",
+    "Şəki Respublika Liseyı",
+    "Sumqayıt Fizika-Riyaziyyat Liseyı"
+  ),
+  gimnaziyalar = c(
+    "134 nömrəli Bakı şəhər Gimnaziyası",
+    "Nəsimi rayonu 7 nömrəli Gimnaziya",
+    "Yasamal rayonu 23 nömrəli Gimnaziya",
+    "Gəncə şəhər 12 nömrəli Gimnaziya",
+    "Mingəçevir şəhər 5 nömrəli Gimnaziya"
+  )
+)
+
+# ============================================================================
+# 2. DATABASE FUNKSIYALARI
+# ============================================================================
+
+init_database <- function() {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  # Items cədvəli
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS items (
+      item_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      question_id INTEGER,
+      question_text TEXT NOT NULL,
+      option_1 TEXT NOT NULL,
+      option_2 TEXT NOT NULL,
+      option_3 TEXT,
+      option_4 TEXT,
+      correct_answer TEXT NOT NULL,
+      difficulty REAL NOT NULL,
+      discrimination REAL NOT NULL,
+      guessing REAL DEFAULT 0.25,
+      difficulty_level TEXT,
+      image_file TEXT
+    )
+  ")
+  
+  # Test sessions
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS test_sessions (
+      session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student_code TEXT NOT NULL,
+      student_name TEXT,
+      school_name TEXT,
+      grade_level INTEGER,
+      start_time TEXT,
+      end_time TEXT,
+      initial_theta REAL,
+      final_theta REAL,
+      final_se REAL,
+      total_items INTEGER,
+      correct_items INTEGER,
+      is_completed INTEGER DEFAULT 0
+    )
+  ")
+  
+  # Responses
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS responses (
+      response_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER,
+      item_id INTEGER,
+      item_position INTEGER,
+      selected_answer TEXT,
+      is_correct INTEGER,
+      theta_before REAL,
+      theta_after REAL,
+      se_before REAL,
+      se_after REAL,
+      timestamp TEXT
+    )
+  ")
+  
+  dbDisconnect(con)
+}
+
+load_excel_to_db <- function() {
+  if(!file.exists("data/raw/Tam_baza_5.xlsx")) {
+    cat("⚠️ Excel faylı tapılmadı\n")
+    return(FALSE)
+  }
+  
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  # Əgər artıq yüklənibsə
+  count <- dbGetQuery(con, "SELECT COUNT(*) as n FROM items")$n
+  if(count > 0) {
+    dbDisconnect(con)
+    cat("✅", count, "sual artıq yüklənib\n")
+    return(TRUE)
+  }
+  
+  # Excel oxu
+  items_raw <- read.xlsx("data/raw/Tam_baza_5.xlsx", sheet = 1)
+  
+  items_clean <- items_raw %>%
+    mutate(
+      difficulty_level = case_when(
+        b < -1.5 ~ "Çox_Asan",
+        b >= -1.5 & b < -0.5 ~ "Asan",
+        b >= -0.5 & b <= 0.5 ~ "Orta",
+        b > 0.5 & b <= 1.5 ~ "Çətin",
+        b > 1.5 ~ "Çox_çətin",
+        TRUE ~ "Orta"
+      ),
+      question_id = row_number()
+    ) %>%
+    select(
+      question_id,
+      question_text = Question,
+      option_1 = Option.1,
+      option_2 = Option.2,
+      option_3 = Option.3,
+      option_4 = Option.4,
+      correct_answer = Answer,
+      difficulty = b,
+      discrimination = a,
+      guessing = c,
+      difficulty_level,
+      image_file = Şəkil
+    )
+  
+  dbWriteTable(con, "items", items_clean, append = TRUE, row.names = FALSE)
+  cat("✅", nrow(items_clean), "sual yükləndi\n")
+  
+  dbDisconnect(con)
+  return(TRUE)
+}
+
+get_all_items <- function() {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  items <- dbReadTable(con, "items")
+  dbDisconnect(con)
+  return(items)
+}
+
+create_session <- function(student_code, student_name, school, grade) {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  dbExecute(con, "
+    INSERT INTO test_sessions (
+      student_code, student_name, school_name, grade_level,
+      start_time, initial_theta
+    ) VALUES (?, ?, ?, ?, ?, ?)
+  ", params = list(student_code, student_name, school, as.integer(grade),
+                   as.character(Sys.time()), CAT_SETTINGS$initial_theta))
+  
+  session_id <- dbGetQuery(con, "SELECT last_insert_rowid() as id")$id
+  dbDisconnect(con)
+  return(session_id)
+}
+
+save_response <- function(session_id, item_id, position, answer, is_correct,
+                          theta_before, theta_after, se_before, se_after) {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  dbExecute(con, "
+    INSERT INTO responses (
+      session_id, item_id, item_position, selected_answer, is_correct,
+      theta_before, theta_after, se_before, se_after, timestamp
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ", params = list(session_id, item_id, position, answer, as.integer(is_correct),
+                   theta_before, theta_after, se_before, se_after,
+                   as.character(Sys.time())))
+  
+  dbDisconnect(con)
+}
+
+update_session <- function(session_id, final_theta, final_se, total, correct) {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  dbExecute(con, "
+    UPDATE test_sessions SET
+      end_time = ?, final_theta = ?, final_se = ?,
+      total_items = ?, correct_items = ?, is_completed = 1
+    WHERE session_id = ?
+  ", params = list(as.character(Sys.time()), final_theta, final_se,
+                   total, correct, session_id))
+  
+  dbDisconnect(con)
+}
+
+get_session_responses <- function(session_id) {
+  con <- dbConnect(SQLite(), CAT_SETTINGS$db_path)
+  
+  responses <- dbGetQuery(con, "
+    SELECT r.*, i.difficulty, i.discrimination, i.guessing, i.difficulty_level
+    FROM responses r
+    JOIN items i ON r.item_id = i.item_id
+    WHERE r.session_id = ?
+    ORDER BY r.item_position
+  ", params = list(session_id))
+  
+  dbDisconnect(con)
+  return(responses)
+}
+
+# ============================================================================
+# 3. CAT MÜHƏRRİKİ
+# ============================================================================
+
+initialize_cat <- function(student_code, student_name, school, grade) {
+  all_items <- get_all_items()
+  
+  # İlk sual - orta çətinlikdə
+  first_item <- all_items %>%
+    filter(difficulty_level == "Orta") %>%
+    sample_n(min(1, n()))
+  
+  if(nrow(first_item) == 0) {
+    first_item <- all_items %>% arrange(abs(difficulty)) %>% slice(1)
+  }
+  
+  session_id <- create_session(student_code, student_name, school, grade)
+  
+  list(
+    session_id = session_id,
+    theta = CAT_SETTINGS$initial_theta,
+    se = CAT_SETTINGS$initial_se,
+    item_number = 0,
+    max_items = CAT_SETTINGS$max_items,
+    administered = integer(0),
+    responses = data.frame(),
+    current_item = first_item,
+    all_items = all_items,
+    finished = FALSE
+  )
+}
+
+process_answer <- function(state, answer) {
+  item <- state$current_item
+  is_correct <- (answer == item$correct_answer)
+  
+  theta_before <- state$theta
+  se_before <- state$se
+  
+  # Response əlavə et
+  new_resp <- data.frame(
+    item_id = item$item_id,
+    difficulty = item$difficulty,
+    discrimination = item$discrimination,
+    guessing = item$guessing,
+    is_correct = is_correct
+  )
+  
+  state$responses <- rbind(state$responses, new_resp)
+  state$administered <- c(state$administered, item$item_id)
+  state$item_number <- state$item_number + 1
+  
+  # Theta yenilə (catR ilə)
+  if(nrow(state$responses) > 0) {
+    item_matrix <- as.matrix(state$responses[, c("discrimination", "difficulty", "guessing")])
+    response_vector <- as.numeric(state$responses$is_correct)
+    
+    theta_result <- tryCatch({
+      thetaEst(item_matrix, response_vector, method = "EAP")
+    }, error = function(e) {
+      # Fallback: sadə hesablama
+      p <- mean(response_vector)
+      if(p <= 0.01) p <- 0.01
+      if(p >= 0.99) p <- 0.99
+      list(theta = log(p/(1-p)), se = 2/sqrt(length(response_vector)))
+    })
+    
+    state$theta <- as.numeric(theta_result$theta)
+    state$se <- as.numeric(theta_result$se)
+  }
+  
+  # Response-i bazaya yaz
+  save_response(
+    state$session_id, item$item_id, state$item_number,
+    answer, is_correct, theta_before, state$theta, se_before, state$se
+  )
+  
+  # Bitirmə şərti
+  if(state$item_number >= state$max_items || state$se <= CAT_SETTINGS$target_se) {
+    state$finished <- TRUE
+    
+    total <- state$item_number
+    correct <- sum(state$responses$is_correct)
+    update_session(state$session_id, state$theta, state$se, total, correct)
+  } else {
+    # Növbəti sual
+    available <- state$all_items %>%
+      filter(!item_id %in% state$administered)
+    
+    if(nrow(available) > 0) {
+      # Theta-ya ən yaxın çətinlik
+      state$current_item <- available %>%
+        mutate(dist = abs(difficulty - state$theta)) %>%
+        arrange(dist) %>%
+        slice(1)
+    } else {
+      state$finished <- TRUE
+    }
+  }
+  
+  return(state)
+}
+
+calculate_results <- function(session_id) {
+  responses <- get_session_responses(session_id)
+  
+  if(nrow(responses) == 0) return(NULL)
+  
+  final_theta <- responses$theta_after[nrow(responses)]
+  final_se <- responses$se_after[nrow(responses)]
+  total <- nrow(responses)
+  correct <- sum(responses$is_correct)
+  accuracy <- round((correct/total) * 100, 1)
+  
+  scaled_score <- round(SCORE_SCALING$mean + (final_theta * SCORE_SCALING$sd))
+  scaled_score <- max(SCORE_SCALING$min, min(SCORE_SCALING$max, scaled_score))
+  
+  performance <- case_when(
+    final_theta < -1.0 ~ "Əsas Səviyyədən Aşağı",
+    final_theta >= -1.0 & final_theta < 0.0 ~ "Əsas Səviyyə",
+    final_theta >= 0.0 & final_theta < 1.0 ~ "Yetərli",
+    final_theta >= 1.0 ~ "Qabaqcıl"
+  )
+  
+  perf_color <- case_when(
+    final_theta < -1.0 ~ "#e53e3e",
+    final_theta >= -1.0 & final_theta < 0.0 ~ "#ed8936",
+    final_theta >= 0.0 & final_theta < 1.0 ~ "#48bb78",
+    final_theta >= 1.0 ~ "#4299e1"
+  )
+  
+  diff_perf <- responses %>%
+    group_by(difficulty_level) %>%
+    summarise(total = n(), correct = sum(is_correct), .groups = "drop")
+  
+  list(
+    theta = round(final_theta, 3),
+    se = round(final_se, 3),
+    total_items = total,
+    correct_items = correct,
+    accuracy = accuracy,
+    scaled_score_200 = scaled_score,
+    performance_level = performance,
+    performance_color = perf_color,
+    difficulty_performance = diff_perf
+  )
+}
+
+# ============================================================================
+# 4. UI
+# ============================================================================
+
+ui <- fluidPage(
+  useShinyjs(),
+  
+  tags$head(
+    tags$style(HTML("
+      body {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        font-size: 18px;
+        margin: 0;
+        padding: 15px;
+        font-family: 'Inter', sans-serif;
+      }
+      
+      .main-box {
+        background: white;
+        padding: 40px;
+        border-radius: 20px;
+        box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+        margin: 20px auto;
+        max-width: 1100px;
+        animation: slideUp 0.5s ease;
+      }
+      
+      @keyframes slideUp {
+        from { opacity: 0; transform: translateY(30px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      
+      .timer-box {
+        position: fixed;
+        top: 15px;
+        right: 15px;
+        background: linear-gradient(135deg, #f39c12, #e67e22);
+        color: white;
+        padding: 15px 25px;
+        border-radius: 12px;
+        box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+        z-index: 1000;
+        font-size: 24px;
+        font-weight: bold;
+        min-width: 180px;
+        text-align: center;
+      }
+      
+      .login-header h1 {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        font-size: 2.8em;
+        font-weight: 800;
+        text-align: center;
+        margin-bottom: 10px;
+      }
+      
+      .login-header p {
+        color: #64748b;
+        font-size: 1.1em;
+        text-align: center;
+        font-weight: 500;
+        margin-bottom: 30px;
+      }
+      
+      .form-group { margin-bottom: 20px; }
+      .form-group label {
+        display: block;
+        font-size: 1em;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 8px;
+      }
+      .form-group input, .form-group select {
+        width: 100%;
+        padding: 14px 18px;
+        font-size: 1em;
+        border: 2px solid #e2e8f0;
+        border-radius: 10px;
+        background: #f8fafc;
+      }
+      
+      .student-info {
+        background: #d4edda;
+        padding: 15px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+      }
+      
+      .progress-section {
+        background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+        padding: 18px;
+        border-radius: 12px;
+        margin: 0 auto 20px auto;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+      }
+      
+      .progress-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        margin-bottom: 15px;
+      }
+      
+      .stat-box {
+        text-align: center;
+        padding: 12px;
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      }
+      
+      .stat-value {
+        font-size: 1.8em;
+        font-weight: 800;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      
+      .stat-label {
+        font-size: 0.8em;
+        color: #64748b;
+        text-transform: uppercase;
+        font-weight: 700;
+        margin-top: 5px;
+      }
+      
+      .progress-bar-outer {
+        height: 12px;
+        background: #e2e8f0;
+        border-radius: 15px;
+        overflow: hidden;
+      }
+      
+      .progress-bar-inner {
+        height: 100%;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        transition: width 0.6s ease;
+      }
+      
+      .question-text {
+        font-size: 1.15em;
+        color: #1e293b;
+        line-height: 1.6;
+        margin-bottom: 20px;
+        font-weight: 600;
+      }
+      
+      .options-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        margin: 20px 0;
+      }
+      
+      .radio-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: white;
+        border: 3px solid #ddd;
+        border-radius: 12px;
+        padding: 14px 16px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        min-height: 65px;
+      }
+      
+      .radio-card:hover {
+        border-color: #667eea;
+        background: #f0f8ff;
+        transform: translateX(3px);
+      }
+      
+      .radio-card input[type='radio'] {
+        width: 22px;
+        height: 22px;
+        margin: 0;
+        accent-color: #667eea;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      
+      .radio-card strong {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 42px;
+        height: 42px;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: white;
+        border-radius: 10px;
+        font-size: 1.4em;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      
+      .radio-card span {
+        flex: 1;
+        font-size: 1em;
+        color: #2c3e50;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      
+      .radio-card.selected {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        border-color: #764ba2;
+        transform: translateX(5px);
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+      }
+      
+      .radio-card.selected strong {
+        background: white;
+        color: #667eea;
+      }
+      
+      .radio-card.selected span {
+        color: white;
+        font-weight: 600;
+      }
+      
+      .btn-finish {
+        background: linear-gradient(135deg, #00a65a, #008d4c);
+        color: white;
+        font-size: 1.2em;
+        padding: 15px 40px;
+        border: none;
+        border-radius: 12px;
+        font-weight: bold;
+        width: 100%;
+        margin-top: 25px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+      }
+      
+      .btn-finish:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(0, 166, 90, 0.4);
+      }
+      
+      .results-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        margin: 20px 0;
+      }
+      
+      .result-card {
+        padding: 18px;
+        text-align: center;
+        border-radius: 12px;
+        color: white;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      }
+      
+      .big-number {
+        font-size: 2.2em;
+        font-weight: bold;
+        margin: 10px 0;
+      }
+    ")),
+    
+    tags$script(HTML("
+      document.addEventListener('change', function(e) {
+        if (e.target.matches('input[type=radio]')) {
+          var label = e.target.closest('.radio-card');
+          var container = e.target.closest('.options-grid');
+          container.querySelectorAll('.radio-card').forEach(function(card) {
+            card.classList.remove('selected');
+          });
+          label.classList.add('selected');
+        }
+      });
+      
+      var timerInterval, totalSeconds = 0;
+      
+      function startTimer() {
+        var startTime = new Date().getTime();
+        timerInterval = setInterval(function() {
+          var now = new Date().getTime();
+          totalSeconds = Math.floor((now - startTime) / 1000);
+          var hours = Math.floor(totalSeconds / 3600);
+          var minutes = Math.floor((totalSeconds % 3600) / 60);
+          var seconds = totalSeconds % 60;
+          
+          $('#timer').text('⏱️ ' + 
+            (hours < 10 ? '0' + hours : hours) + ':' +
+            (minutes < 10 ? '0' + minutes : minutes) + ':' +
+            (seconds < 10 ? '0' + seconds : seconds));
+        }, 1000);
+      }
+      
+      function stopTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+      }
+    "))
+  ),
+  
+  uiOutput("main_content")
+)
+
+# ============================================================================
+# 5. SERVER
+# ============================================================================
+
+server <- function(input, output, session) {
+  
+  # Database init
+  init_database()
+  load_excel_to_db()
+  
+  rv <- reactiveValues(
+    screen = "login",
+    cat_state = NULL,
+    student_name = "",
+    school = "",
+    grade = ""
+  )
+  
+  output$main_content <- renderUI({
+    if(rv$screen == "login") render_login()
+    else if(rv$screen == "test") render_test()
+    else if(rv$screen == "results") render_results()
+  })
+  
+  # LOGIN
+  render_login <- function() {
+    school_choices <- c(
+      "Seçin..." = "",
+      "LISEYLƏR" = "",
+      setNames(SCHOOLS$liseylər, SCHOOLS$liseylər),
+      "GİMNAZİYALAR" = "",
+      setNames(SCHOOLS$gimnaziyalar, SCHOOLS$gimnaziyalar)
+    )
+    
+    tags$div(class = "main-box",
+             div(class = "login-header",
+                 h1("🎓 CAT System"),
+                 p("Computer Adaptive Testing")
+             ),
+             div(class = "form-group",
+                 tags$label("👤 Ad və Soyad"),
+                 textInput("student_name", NULL, placeholder = "Ayşən Məmmədova")
+             ),
+             div(class = "form-group",
+                 tags$label("🏫 Məktəb"),
+                 selectInput("school", NULL, choices = school_choices)
+             ),
+             div(class = "form-group",
+                 tags$label("📚 Sinif"),
+                 selectInput("grade", NULL, choices = c("Seçin..." = "", 5:11))
+             ),
+             div(class = "form-group",
+                 tags$label("🆔 Kod"),
+                 textInput("student_code", NULL, placeholder = "EDU2025001")
+             ),
+             actionButton("start_test", "🚀 İMTAHANA BAŞLA", class = "btn-finish")
+    )
+  }
+  
+  observeEvent(input$start_test, {
+    req(input$student_name, input$school, input$grade, input$student_code)
+    
+    if(nchar(input$student_name) < 3 || input$school == "" || 
+       input$grade == "" || nchar(input$student_code) < 3) {
+      showNotification("❌ Bütün məlumatları doldurun!", type = "error")
+      return()
+    }
+    
+    rv$student_name <- input$student_name
+    rv$school <- input$school
+    rv$grade <- input$grade
+    
+    rv$cat_state <- initialize_cat(
+      input$student_code, input$student_name, 
+      input$school, input$grade
+    )
+    rv$screen <- "test"
+  })
+  
+  # TEST
+  render_test <- function() {
+    req(rv$cat_state)
+    state <- rv$cat_state
+    item <- state$current_item
+    
+    progress_pct <- (state$item_number / state$max_items) * 100
+    
+    diff_color <- switch(item$difficulty_level,
+                         "Çox_Asan" = "#10b981", "Asan" = "#3b82f6",
+                         "Orta" = "#f59e0b", "Çətin" = "#ef4444",
+                         "Çox_çətin" = "#7c3aed", "#64748b"
+    )
+    
+    options <- c(item$option_1, item$option_2, item$option_3, item$option_4)
+    options <- options[!is.na(options)]
+    letters <- c("A", "B", "C", "D")
+    
+    tagList(
+      tags$script(HTML("if(typeof startTimer === 'function') startTimer();")),
+      div(id = "timer", class = "timer-box", "⏱️ 00:00:00"),
+      
+      tags$div(class = "main-box",
+               tags$h2("📝 KOMPÜTER ADAPTİV İMTAHAN", 
+                       style = "text-align:center; color:#667eea; margin-bottom:20px;"),
+               
+               div(class = "student-info",
+                   tags$p(paste0("👤 ", rv$student_name, " | 🏫 ", rv$school, " | 📚 ", rv$grade, " sinif"))
+               ),
+               
+               div(class = "progress-section",
+                   div(class = "progress-stats",
+                       div(class = "stat-box",
+                           div(class = "stat-value", paste0(state$item_number + 1, "/", state$max_items)),
+                           div(class = "stat-label", "SUAL №")
+                       ),
+                       div(class = "stat-box",
+                           div(class = "stat-value", round(state$theta, 2)),
+                           div(class = "stat-label", "θ")
+                       ),
+                       div(class = "stat-box",
+                           div(class = "stat-value", round(state$se, 2)),
+                           div(class = "stat-label", "SE")
+                       )
+                   ),
+                   div(class = "progress-bar-outer",
+                       div(class = "progress-bar-inner", style = paste0("width:", progress_pct, "%;"))
+                   )
+               ),
+               
+               div(class = "question-text", HTML(item$question_text)),
+               
+               if(!is.na(item$image_file)) {
+                 div(style = "text-align:center; margin:20px 0;",
+                     img(src = paste0("images/", item$image_file), 
+                         style = "max-width:100%; max-height:350px; border-radius:12px;")
+                 )
+               },
+               
+               div(class = "options-grid",
+                   lapply(seq_along(options), function(i) {
+                     tags$label(class = "radio-card",
+                                tags$input(type = "radio", 
+                                           name = paste0("q_", state$item_number),
+                                           value = options[i]),
+                                tags$strong(letters[i]),
+                                tags$span(options[i])
+                     )
+                   })
+               ),
+               
+               actionButton("submit_answer", "✅ TƏSDİQ ET", class = "btn-finish")
+      )
+    )
+  }
+  
+  observeEvent(input$submit_answer, {
+    req(rv$cat_state)
+    
+    answer_name <- paste0("q_", rv$cat_state$item_number)
+    selected <- input[[answer_name]]
+    
+    if(is.null(selected) || selected == "") {
+      showNotification("❌ Cavab seçin!", type = "error")
+      return()
+    }
+    
+    new_state <- process_answer(rv$cat_state, selected)
+    rv$cat_state <- new_state
+    
+    if(new_state$finished) {
+      rv$screen <- "results"
+    } else {
+      rv$screen <- "test"
+    }
+  })
+  
+  # RESULTS
+  render_results <- function() {
+    req(rv$cat_state)
+    results <- calculate_results(rv$cat_state$session_id)
+    responses <- get_session_responses(rv$cat_state$session_id)
+    
+    tags$div(class = "main-box",
+             tags$h2("📊 TEST NƏTİCƏLƏRİ",
+                     style = "text-align:center; color:#667eea; font-size:32px; margin-bottom:25px;"),
+             
+             div(class = "student-info",
+                 tags$p(paste0("👤 ", rv$student_name, " | 🏫 ", rv$school, " | ", rv$grade, " sinif"))
+             ),
+             
+             div(class = "results-grid",
+                 div(class = "result-card", style = "background:#00a65a;",
+                     tags$h3("✅ DOĞRU"),
+                     div(class = "big-number", results$correct_items)
+                 ),
+                 div(class = "result-card", style = "background:#dd4b39;",
+                     tags$h3("❌ SƏHV"),
+                     div(class = "big-number", results$total_items - results$correct_items)
+                 ),
+                 div(class = "result-card", style = "background:#f39c12;",
+                     tags$h3("📊 FAİZ"),
+                     div(class = "big-number", paste0(results$accuracy, "%"))
+                 )
+             ),
+             
+             tags$hr(style = "margin:25px 0;"),
+             
+             DTOutput("progression_table"),
+             
+             br(),
+             
+             fluidRow(
+               column(6, plotlyOutput("theta_chart", height = "300px")),
+               column(6, plotlyOutput("difficulty_chart", height = "300px"))
+             ),
+             
+             br(),
+             
+             div(style = "background:linear-gradient(135deg, #28a745, #20c997); color:white; padding:20px; border-radius:12px; text-align:center;",
+                 tags$h2("✅ TƏŞƏKKÜRLƏR!", style = "margin:0;")
+             )
+    )
+  }
+  
+  output$progression_table <- renderDT({
+    req(rv$cat_state)
+    responses <- get_session_responses(rv$cat_state$session_id)
+    
+    progression_data <- data.frame(
+      `Sual №` = 1:nrow(responses),
+      `θ` = round(responses$theta_after, 3),
+      `SE` = round(responses$se_after, 3),
+      `Cavab` = ifelse(responses$is_correct, "✓", "✗"),
+      check.names = FALSE
+    )
+    
+    datatable(progression_data, options = list(pageLength = 15, dom = 't'), rownames = FALSE)
+  })
+  
+  output$theta_chart <- renderPlotly({
+    req(rv$cat_state)
+    responses <- get_session_responses(rv$cat_state$session_id)
+    
+    plot_ly(x = 1:nrow(responses), y = responses$theta_after,
+            type = 'scatter', mode = 'lines+markers',
+            name = 'Theta', line = list(color = '#667eea', width = 3)) %>%
+      layout(title = "Qabiliyyət Proqressi", 
+             xaxis = list(title = "Sual"), 
+             yaxis = list(title = "θ"))
+  })
+  
+  output$difficulty_chart <- renderPlotly({
+    req(rv$cat_state)
+    results <- calculate_results(rv$cat_state$session_id)
+    
+    plot_ly(x = results$difficulty_performance$difficulty_level,
+            y = results$difficulty_performance$correct,
+            type = 'bar', marker = list(color = '#48bb78')) %>%
+      layout(title = "Çətinlik Səviyyəsi", 
+             xaxis = list(title = ""), 
+             yaxis = list(title = "Doğru"))
+  })
+}
+
+shinyApp(ui = ui, server = server)
+EOF
+
+echo "✅ Tam müstəqil app.R hazırdır!"
+echo ""
+echo "🚀 İşə salın:"
+echo "   Rscript -e \"shiny::runApp(port=3838)\""

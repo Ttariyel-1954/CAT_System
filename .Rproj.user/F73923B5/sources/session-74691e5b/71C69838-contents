@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAT Layihəsi - Tam Sənədləşmə</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 40px 20px;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .header {
+            background: white;
+            border-radius: 20px;
+            padding: 60px;
+            text-align: center;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            margin-bottom: 40px;
+        }
+        .header h1 {
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            font-size: 3.5em;
+            margin-bottom: 20px;
+        }
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+            gap: 30px;
+            margin-bottom: 40px;
+        }
+        .card {
+            background: white;
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            transition: transform 0.3s ease;
+        }
+        .card:hover {
+            transform: translateY(-10px);
+        }
+        .card h2 {
+            color: #667eea;
+            font-size: 2em;
+            margin-bottom: 20px;
+        }
+        .card ul {
+            list-style: none;
+            padding: 0;
+        }
+        .card li {
+            padding: 10px 0;
+            border-bottom: 1px solid #e2e8f0;
+            color: #4a5568;
+        }
+        .btn {
+            display: inline-block;
+            background: linear-gradient(135deg, #667eea, #764ba2);
+            color: white;
+            padding: 15px 40px;
+            border-radius: 10px;
+            text-decoration: none;
+            font-weight: bold;
+            margin-top: 20px;
+            transition: all 0.3s ease;
+        }
+        .btn:hover {
+            transform: scale(1.05);
+            box-shadow: 0 10px 30px rgba(102, 126, 234, 0.4);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎓 CAT Layihəsi</h1>
+            <p style="font-size: 1.3em; color: #64748b;">Computer Adaptive Testing - Tam Sənədləşmə</p>
+            <p style="margin-top: 20px; color: #94a3b8;">Azerbaijan Education Institute | Tariyel Talıbov | 2025</p>
+        </div>
+
+        <div class="cards">
+            <div class="card">
+                <h2>📋 Mərhələ 1</h2>
+                <p style="color: #64748b; margin-bottom: 20px;">Layihə Strukturu</p>
+                <ul>
+                    <li>✓ Qovluq strukturu</li>
+                    <li>✓ Terminal komandaları</li>
+                    <li>✓ Git konfiqurasiyası</li>
+                </ul>
+                <a href="Merheleler_1_Struktur.html" class="btn">Oxu →</a>
+            </div>
+
+            <div class="card">
+                <h2>📊 Mərhələ 2-4</h2>
+                <p style="color: #64748b; margin-bottom: 20px;">Excel və PostgreSQL</p>
+                <ul>
+                    <li>✓ Excel oxunması</li>
+                    <li>✓ PostgreSQL qurulması</li>
+                    <li>✓ Məlumat yüklənməsi</li>
+                </ul>
+                <a href="Merheleler_2-4_Excel_PostgreSQL.html" class="btn">Oxu →</a>
+            </div>
+
+            <div class="card">
+                <h2>💾 Mərhələ 5-7</h2>
+                <p style="color: #64748b; margin-bottom: 20px;">SQLite və CAT Engine</p>
+                <ul>
+                    <li>✓ SQLite bazası</li>
+                    <li>✓ R funksiyaları</li>
+                    <li>✓ CAT mühərriki</li>
+                </ul>
+                <a href="Merheleler_5-7_SQLite_Functions_CAT.html" class="btn">Oxu →</a>
+            </div>
+
+            <div class="card">
+                <h2>🎨 Mərhələ 8-10</h2>
+                <p style="color: #64748b; margin-bottom: 20px;">UI/UX və İnteqrasiya</p>
+                <ul>
+                    <li>✓ Shiny modules</li>
+                    <li>✓ Premium UI/UX</li>
+                    <li>✓ Final integration</li>
+                </ul>
+                <a href="Merheleler_8-10_UI_Modules_Integration.html" class="btn">Oxu →</a>
+            </div>
+        </div>
+
+        <div style="background: white; border-radius: 20px; padding: 40px; text-align: center; box-shadow: 0 10px 30px rgba(0,0,0,0.2);">
+            <h3 style="color: #667eea; font-size: 2em; margin-bottom: 20px;">🏆 Layihə Tamamlandı</h3>
+            <p style="color: #64748b; font-size: 1.2em;">
+                10 mərhələ, 117 sual, tam funksional CAT sistemi hazırdır!
+            </p>
+        </div>
+    </div>
+</body>
+</html>

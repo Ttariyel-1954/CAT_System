@@ -1,0 +1,114 @@
+
+
+library(shiny)
+library(DBI)
+library(RSQLite)
+
+# Questions and answers
+questions <- list(
+  list(
+    question = "What is the capital of France?",
+    options = c("Berlin", "Madrid", "Paris", "Lisbon"),
+    correct = 3
+  ),
+  list(
+    question = "Which planet is known as the Red Planet?",
+    options = c("Earth", "Mars", "Jupiter", "Saturn"),
+    correct = 2
+  ),
+  list(
+    question = "What is the largest ocean on Earth?",
+    options = c("Atlantic Ocean", "Indian Ocean", "Arctic Ocean", "Pacific Ocean"),
+    correct = 4
+  ),
+  list(
+    question = "Who wrote 'To Kill a Mockingbird'?",
+    options = c("Harper Lee", "Mark Twain", "F. Scott Fitzgerald", "Ernest Hemingway"),
+    correct = 1
+  ),
+  list(
+    question = "What is the chemical symbol for gold?",
+    options = c("Au", "Ag", "Pb", "Fe"),
+    correct = 1
+  )
+)
+
+
+ui <- fluidPage(
+  tags$style(HTML("
+    .radio label {
+      font-size: 16px;
+      font-weight: bold;
+    }
+  ")),
+  
+  titlePanel("Educational Achievement Test"),
+  sidebarLayout(
+    sidebarPanel(
+      actionButton("submit", "Submit Answers"),
+      textOutput("result"),
+      textOutput("time_taken")
+    ),
+    mainPanel(
+      lapply(1:length(questions), function(i) {
+        question <- questions[[i]]
+        radioButtons(inputId = paste0("q", i), 
+                     label = question$question, 
+                     choices = question$options,
+                     selected = character(0)) # Ensure no options are pre-selected
+      }),
+      
+      
+    )
+  )
+)
+
+server <- function(input, output, session) {
+  
+  start_time <- Sys.time()
+  
+  observeEvent(input$submit, {
+    end_time <- Sys.time()
+    time_taken <- round(as.numeric(difftime(end_time, start_time, units = "secs")),1)
+    
+    responses <- sapply(1:length(questions), function(i) {
+      input[[paste0("q", i)]]
+    })
+    
+    correct_answers <- sapply(1:length(questions), function(i) {
+      questions[[i]]$options[questions[[i]]$correct]
+    })
+    
+    score <- sum(responses == correct_answers, na.rm = TRUE)
+    
+    output$result <- renderText({
+      paste("Your total score is:", score)
+    })
+    
+    output$time_taken <- renderText({
+      paste("You completed the test in:", time_taken, "seconds")
+    })
+    
+    # Save data to the database
+    conn <- dbConnect(RSQLite::SQLite(), "test_results_Əla_1.db")
+    dbExecute(conn, "CREATE TABLE IF NOT EXISTS results (id INTEGER PRIMARY KEY, question TEXT, answer TEXT, score INTEGER, time_taken REAL)")
+    
+    for (i in 1:length(questions)) {
+      answer <- ifelse(is.null(input[[paste0("q", i)]]), "No answer", input[[paste0("q", i)]])
+      dbExecute(conn, "INSERT INTO results (question, answer, score, time_taken) VALUES (?, ?, ?, ?)",
+                params = list(questions[[i]]$question, answer, ifelse(answer == correct_answers[i], 1, 0), time_taken))
+    }
+    
+    dbDisconnect(conn)
+  })
+}
+
+shinyApp(ui = ui, server = server)
+
+## con <- dbConnect(SQLite(), "test_results_Əla_1.db")
+## dbListTables(con)
+## dbReadTable(con, "results")
+
+## datatable(dbReadTable(con, "results"))
+## dbRemoveTable(con, "results")
+## dbDisconnect(con)

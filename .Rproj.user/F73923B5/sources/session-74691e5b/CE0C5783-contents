@@ -1,0 +1,67 @@
+# Computer Adaptive Testing (CAT) System
+## Kompüter Adaptiv Testləşmə Sistemi
+
+### 📁 Layihə Strukturu
+```
+CAT_Noyabr/
+├── app.R                          # Əsas Shiny tətbiqi
+├── R/                             # R funksiyaları və modulları
+│   ├── modules/                   # Shiny modulları
+│   │   ├── mod_login.R           # Giriş modulu
+│   │   ├── mod_test_interface.R  # Test interfeysi
+│   │   └── mod_results.R         # Nəticələr modulu
+│   ├── utils/                     # Köməkçi funksiyalar
+│   │   ├── database_functions.R  # Verilənlər bazası funksiyaları
+│   │   └── cat_functions.R       # CAT əməliyyatları
+│   └── cat_engine/                # CAT mühərriki
+│       ├── item_selection.R      # Sual seçimi alqoritmləri
+│       └── ability_estimation.R  # Qabiliyyət qiymətləndirməsi
+├── data/                          # Məlumatlar
+│   ├── raw/                      # Xam məlumatlar (Excel)
+│   ├── processed/                # Emal edilmiş məlumatlar
+│   └── backup/                   # Ehtiyat nüsxələr
+├── sql/                           # SQL skriptlər
+│   ├── postgresql/               # PostgreSQL skriptləri
+│   ├── sqlite/                   # SQLite skriptləri
+│   └── migrations/               # Miqrasiya skriptləri
+├── www/                           # Static fayllar
+│   ├── css/                      # CSS stilləri
+│   ├── js/                       # JavaScript
+│   ├── images/                   # Şəkillər
+│   └── fonts/                    # Şriftlər
+├── config/                        # Konfiqurasiya
+│   ├── database.R                # Verilənlər bazası ayarları
+│   └── app_settings.R            # Tətbiq ayarları
+├── logs/                          # Log faylları
+│   ├── app/                      # Tətbiq logları
+│   ├── cat/                      # CAT proses logları
+│   └── database/                 # Verilənlər bazası logları
+├── docs/                          # Sənədlər
+│   ├── user_manual/              # İstifadəçi təlimatı
+│   └── technical/                # Texniki sənədlər
+├── output/                        # Çıxışlar
+│   ├── reports/                  # Hesabatlar
+│   └── results/                  # Nəticələr
+└── temp/                          # Müvəqqəti fayllar
+```
+
+### 🚀 Sistemin Əsas Komponentləri
+
+1. **Login Modulu**: Şagird identifikasiyası
+2. **Test İnterfeysi**: Adaptiv sual təqdim sistemi
+3. **CAT Engine**: Item Response Theory əsaslı sual seçimi
+4. **Database Layer**: Dual database (SQLite + PostgreSQL)
+5. **Results Module**: Real-vaxt nəticə hesablama və vizuallaşdırma
+
+### 📊 Verilənlər Bazası
+
+- **PostgreSQL**: Mərkəzi sual bankı və nəticələr
+- **SQLite**: Lokal keş və offline dəstək
+
+### 🎨 UI/UX Xüsusiyyətləri
+
+- Modern və nəfis interfeys
+- Real-vaxt progress göstəricisi
+- Responsiv dizayn
+- Animasiyalar və keçidlər
+

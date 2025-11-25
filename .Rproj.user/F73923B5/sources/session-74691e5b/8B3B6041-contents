@@ -1,0 +1,215 @@
+
+
+setwd("~/Desktop/İbtidai")
+
+library(DT)
+library(shiny)
+library(RSQLite)
+library(dplyr)
+library(readxl)
+library(shinyjs)
+
+df <-  read_excel("İbtidai.xlsx")
+df
+dim(df)
+questions_df <- df
+
+##questions_df <- sample_n(df,10)
+questions_df[, 2:5] <- sample(questions_df[, 2:5])
+names(questions_df)
+
+# Add sequence numbers to the first column with a semicolon separator
+questions_df <- questions_df %>%
+  mutate_at(vars(1), ~paste("Tapşırıq-", row_number(), ": ", ., sep = ""))
+
+tasks <- data.frame(
+  question = questions_df$Task_Condition,
+  option1 = questions_df$Distractor_1,
+  option2 = questions_df$Distractor_2,
+  option3 = questions_df$Distractor_3,
+  #option4 = questions_df$Answer_D,
+  correct = questions_df$Correct_Answer,
+  stringsAsFactors = FALSE)
+tasks$image <- questions_df$Picture_Name
+
+# Define the UI
+ui <- fluidPage(
+  tags$style(HTML("
+    .radio label {
+      font-size: 20px;
+    }
+  ")),
+  titlePanel("İbtidai siniflərin yekununa aid test"),
+  tags$head(
+    tags$style(HTML("
+      .circular-action-button .btn {
+        border-radius: 50%;
+        width: 100px;
+        height: 100px;
+        padding: 0;
+        text-align: center;
+        background-color: #ff0000; /* Red background */
+        color: #ffffff; /* White text color for contrast */
+        font-size: 18px;
+        border: 2px solid #000; /* Optional: black border */
+      }
+    "))),
+  
+  fluidRow(
+    column(2, 
+           wellPanel(
+             style = "height: 100px;",
+             p(textOutput("timer"))
+           )
+    ),
+    
+    column(3, 
+           wellPanel(
+             style = "height: 100px;",
+             p(textInput("name", "Adınızı və soyadınız:"))
+             
+           )),
+    
+    column(2, 
+           wellPanel(
+             style = "height: 100px;",
+             p(selectInput("class", "Sinfiniz:", choices = c("VII-A",      
+                                                             "VII-B", "VII-C", "VII-D"), selected = NULL, multiple = TRUE ))
+           )),
+    
+    column(3, 
+           wellPanel(
+             style = "height: 100px;",
+             p(selectInput("teacher", "Müəlliminizin adı:",
+                           choices = c('Alıyev Səxavət', 'Bayramova Zeynəb', 'Əsgərli Sevda', 
+                                       'İbrahimova Ayşən', 'Qurbanov Şəmsəddin', 'Mehdiyeva Natəvan', 
+                                       'Məmmədov Orxan', 'Nəzirova Məlahət', 'Orucova Təranə', 
+                                       'Səfərov Seyran', 'Tanrıverdiyev Vahid'), 
+                           selected = NULL, multiple = TRUE), style = "text-align: center;")
+           )),
+    column(2,     
+           wellPanel(
+             class = "circular-action-button",
+             actionButton("submitBtn", "Təstig et")
+           ))
+  ),
+  
+  fluidRow(
+    column(12, 
+           wellPanel(
+             p(uiOutput("taskUI"))
+           )
+    )
+  ))
+
+# Define the server
+server <- function(input, output, session) {
+  # Timer
+  timeLeft <- reactiveVal(120)
+  
+  observe({
+    invalidateLater(1000, session)
+    isolate({
+      newTime <- timeLeft() - 1
+      if (newTime >= 0) {
+        timeLeft(newTime)
+      } else {
+        # Automatically submit the answers when time is up
+        submitAnswers()
+        stopApp()
+      }
+    })
+  })
+  
+  output$timer <- renderText({
+    paste("Qalan Vaxtınız:", timeLeft(), "")
+  })
+  
+  # UI for tasks
+  output$taskUI <- renderUI({
+    lapply(1:nrow(tasks), function(i) {
+      task <- tasks[i, ]
+      fluidRow(
+        column(12, h4(task$question)),
+        br(),
+        if (!is.na(task$image)) {
+          column(12, img(src = task$image, height = '100px'))
+        },
+        br(),
+        column(12,
+               radioButtons(paste0("task", i), label = NULL, 
+                            inline = FALSE, choices = c(task$option1,
+                                                        task$option2, 
+                                                        task$option3, 
+                                                        task$correct),
+                                                        selected = character(0)))
+      )
+    })
+  })
+  
+  # Submit answers
+  observeEvent(input$submitBtn, {
+    submitAnswers()
+  })
+  
+  submitAnswers <- function() {
+    scores <- 0
+    results <- data.frame(
+      Adı = character(),
+      Sinfi = character(),
+      Müəllimi = character(),
+      question = character(),
+      given_answer = character(),
+      correct_answer = character(),
+      is_correct = logical(),
+      Balı = integer(),
+      stringsAsFactors = FALSE
+    )
+    
+    for (i in 1:nrow(tasks)) {
+      task <- tasks[i, ]
+      given_answer <- input[[paste0("task", i)]]
+      correct_answer <- task$correct
+      is_correct <- !is.null(given_answer) && given_answer == task$correct
+      scores <- scores + ifelse(is_correct, 1, 0)
+      
+      results <- rbind(results, data.frame(
+        Adı = input$name,
+        Sinfi = input$class,
+        Müəllimi = input$teacher,
+        question = task$question,
+        given_answer = ifelse(is.null(given_answer), "", given_answer),
+        correct_answer = correct_answer,
+        is_correct = is_correct,
+        Balı = scores
+      ))
+    }
+    
+    # Save results to database
+    con <- dbConnect(SQLite(), "exam_results.sqlite")
+    dbWriteTable(con, "results", results, append = TRUE)
+    dbDisconnect(con)
+    
+    # Display total score
+    showModal(modalDialog(
+      title = "İmtahan bitdi",
+      paste("Sizin cəm balınız:", scores, "out of", nrow(tasks)),
+      easyClose = FALSE,
+      footer = NULL
+    ))
+    
+    # Stop further interactions
+    disable("submit")
+    disable(paste0("task", 1:nrow(tasks)))
+  }
+}
+
+# Run the application 
+shinyApp(ui = ui, server = server)
+
+##con <- dbConnect(SQLite(), "exam_results.sqlite")
+##dbListTables(con)
+##dbReadTable(con, "results")
+#datatable(dbReadTable(con, "results"))
+## dbRemoveTable(con, "results")
+## dbDisconnect(con)

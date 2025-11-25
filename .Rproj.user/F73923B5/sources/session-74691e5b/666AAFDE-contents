@@ -1,0 +1,272 @@
+
+library(catR)
+library(RSQLite)
+library(DBI)
+library(shiny)
+library(readxl)
+library(shinythemes)
+library(shinyjs)
+
+#############################################
+Tam_baza_5 <- read_excel("Tam_baza_5.xlsx")
+
+item_bank <- Tam_baza_5[, c(8:11, 13)]
+
+Group <- item_bank$Group
+Group <- as.factor(Group)
+
+item_bank$Group <- Group
+item_bank <- as.data.frame(item_bank)
+
+# Item bank creation with 'tcals' item parameters
+prov <- breakBank(item_bank)
+bank <- prov$itemPar
+cbGroup <- prov$cbGroup
+
+Tam_baza_5$Şəkil <- as.character(Tam_baza_5$Şəkil)
+
+DF <- Tam_baza_5[, 3:6] ## distractorlar
+answers <- vector("list", nrow(DF)) ## Cavablar
+
+for (i in 1:nrow(DF)) {
+  answers[[i]] <- as.character(DF[i, ])
+}
+
+Sual <- as.list(Tam_baza_5$Question)
+Cavab <- as.list(answers)
+Doğru <- as.list(Tam_baza_5$Answer)
+shekil <- as.list(Tam_baza_5$Şəkil)
+
+# Initialize an empty list D
+questions <- vector("list", length = 117)
+
+# Loop through each index and create a list for each component
+for (i in 1:117) {
+  questions[[i]] <- list(question = Sual[[i]],
+                         choices = Cavab[[i]],
+                         correct = Doğru[[i]],
+                         image =  shekil[[i]])
+}
+
+
+# SQLite database to store test results
+con <- dbConnect(SQLite(), dbname = "test_results.db")
+
+# Create table if it doesn't exist
+dbExecute(con, "
+CREATE TABLE IF NOT EXISTS results (
+id INTEGER PRIMARY KEY,
+user_id TEXT,
+selected_answer INTEGER,
+correct_answer INTEGER,
+knowledge_level REAL,
+measurement_accuracy REAL,
+Item_info REAL,
+correct BOOLEAN
+)
+")
+
+# UI
+ui <- fluidPage(
+  theme = shinytheme("flatly"),
+  tags$style(HTML("
+    .radio label {
+      font-size: 20px;
+      font-weight: bold;
+    }
+  ")),
+  titlePanel("Lisey və Gimnaziyalara qəbul testi (V sinif)"),
+  textInput("name", "Adınızı və soyadınızı burada yazın:"),
+  sidebarLayout(
+    sidebarPanel(
+      actionButton("submit_answer", "Cavabınızı təstiqləyin"),
+      actionButton("next_question", "Növbəti suala keçin"),
+      #verbatimTextOutput("final_result"),
+      textOutput("error_message"),
+      h4("Time Remaining:"),
+      textOutput("timer")  # Display the remaining time
+    ),
+    mainPanel(
+      uiOutput("question"),
+      uiOutput("image"),
+      uiOutput("options"),
+      uiOutput("final_result")
+    )
+  )
+)
+
+# Server
+server <- function(input, output, session) {
+  # Initialize variables
+  currentItem <- reactiveVal(1)
+  responses <- reactiveValues(list = numeric(0))
+  startTime <- Sys.time()
+  
+  # Timer
+  output$timer <- renderText({
+    invalidateLater(1000, session) # Update every second
+    elapsed <- as.numeric(difftime(Sys.time(), startTime, units = "secs"))
+    remaining <- max(300 - elapsed, 0)
+    paste("Qalan vaxtınız:", round(remaining), "seconds")
+  })
+  
+  # Reactive values to store test states
+  rv <- reactiveValues(
+    Qiymət = NULL,
+    Cavab = integer(0),
+    theta = 0,  # Initial theta value
+    sem = 1.0,  # Initial standard error
+    responses = list(),
+    question_ids = integer(),
+    current_item = NULL,
+    n_questions = 0,
+    test_complete = FALSE,
+    answer_submitted = FALSE
+  )
+  
+  # Generate the first question using startItems()
+  observeEvent(input$next_question, {
+    req(!rv$test_complete)
+    if (!rv$answer_submitted && rv$n_questions > 0) {
+      output$error_message <- renderText("Növbəti suala keçməmişdən öncə cavabınızı təstiqləyin.")
+      return()
+    }
+    if (rv$n_questions == 0) {
+      start_item <- startItems(bank, 
+                               theta = 0,
+                               D = 1.702,
+                               startSelect = "MFI")
+      
+      rv$current_item <- start_item$item
+      rv$question_ids <- c(rv$question_ids, rv$current_item)
+    } else {
+      next_item <- nextItem(bank, 
+                            theta = rv$theta, 
+                            out = rv$question_ids,
+                            cbControl = list(names = c("Riyaziyyat", "Az_dili"), props = c(0.6, 0.4)),
+                            cbGroup = cbGroup,
+                            model = NULL)
+      rv$current_item <- next_item$item
+      rv$question_ids <- c(rv$question_ids, rv$current_item)
+    
+    }
+    rv$answer_submitted <- FALSE
+    
+    #print(isolate(rv$question_ids))
+    
+    ##############################
+    # Sualları göstərmək
+    output$question <- renderUI({
+      q <- questions[[rv$current_item]]
+      HTML(paste("<h4>", q$question, "</h4>"))
+    })
+    
+    # Distraktorları göstərmək
+    output$image <- renderUI({
+      q <- questions[[rv$current_item]]
+      if (!is.null(q$image)) {
+        tags$img(src = q$image, width = "400px")
+      }
+    })
+    
+    # Cavab variantlarını göstərmək
+    output$options <- renderUI({
+      q <- questions[[rv$current_item]]
+      radioButtons("answer", "Cavabınızı seçin",
+                   choices = q$choices,
+                   selected = character(0))
+    })
+  })
+  
+  # Submit the answer and process it
+  observeEvent(input$submit_answer, {
+    req(input$answer)
+    if (rv$answer_submitted) {
+      output$error_message <- renderText("Siz artıq bir dəfə bu sualı cavablandırmısınız.")
+      return()
+    }
+    # Ensure numeric conversion of the selected answer
+    selected_answer <- input$answer
+    #print(selected_answer)
+    current_question <- questions[[rv$current_item]]
+    #print(current_question)
+    correct_answer <- questions[[rv$current_item]]$correct
+    
+    # print(correct_answer)
+    is_correct <- ifelse(selected_answer == correct_answer,1,0)
+    rv$Cavab <- c(rv$Cavab, is_correct)
+    
+    ## Calculate the new theta, SEM, and item information
+    
+    theta_estimate <- as.numeric(eapEst(it = bank[rv$question_ids, ],
+                                        x = rv$Cavab, lower = -4, upper = 4, nqp = 33))
+    sem_estimate <- as.numeric(eapSem(thEst = theta_estimate,
+                                      it = bank[rv$question_ids, ],
+                                      x = rv$Cavab))
+    
+    item_info <- as.numeric(Ii(rv$theta, bank[rv$current_item, ]))[1]
+    
+    ## Store the response
+    rv$responses[[length(rv$responses) + 1]] <- list(
+      question_id = rv$current_item,
+      selected_answer = selected_answer,
+      correct_answer = correct_answer,
+      knowledge_level = theta_estimate,
+      measurement_accuracy = sem_estimate,
+      item_information = item_info,
+      correct = is_correct
+    )
+    
+    #rv$Sual_n <- c(rv$Sual_n, rv$current_item)
+    #print(rv$Sual_n)
+    rv$theta <- theta_estimate
+    rv$sem <- sem_estimate
+    rv$n_questions <- rv$n_questions + 1
+    rv$answer_submitted <- TRUE
+    
+    # Save result to the database
+    dbExecute(con, "INSERT INTO results (user_id,
+selected_answer,
+correct_answer,
+knowledge_level,
+measurement_accuracy,
+Item_info, 
+correct) VALUES (?, ?, ?, ?, ?, ?, ?)",
+              params = list(input$name,
+                            selected_answer,
+                            correct_answer,
+                            round(theta_estimate, 3),
+                            round(sem_estimate, 3),
+                            round(item_info, 3),
+                            is_correct))
+    
+    # Check if test should be stopped (due to questions limit or SEM threshold)
+    if (rv$n_questions >= 20 || rv$sem < 0.3 || rv$test_complete) {
+      rv$test_complete <- TRUE
+      output$final_result <- renderUI({
+        HTML(paste(
+          "<div style='font-size: 20px; font-weight: bold;'>",
+          "Test sona çatdı!<br>",
+          "Cavab verdiyiniz sualların sayı: ", length(rv$Cavab), "<br>",
+          "Cəm balınız: ", sum(rv$Cavab), "<br>",
+          "Bilik səviyyəniz: ", round(rv$theta, 2), "<br>",
+          "Ölçmənin səhvi: ", round(rv$sem, 2),
+          "</div>"
+        ))
+      })
+    }
+  })
+}
+
+# Run the app
+shinyApp(ui, server)
+
+##################################
+## con <- dbConnect(SQLite(), dbname = "test_results.db")
+## DB <- dbReadTable(con, "results")
+## DB
+# Round only numeric columns
+# DB[] <- lapply(DB, function(x) if (is.numeric(x)) round(x, 3) else x)
+# DB
+# DT::datatable(DB)
+#dbDisconnect(con)

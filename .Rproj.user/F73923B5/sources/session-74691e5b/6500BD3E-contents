@@ -1,0 +1,737 @@
+# ============================================================================
+# ŞAGİRD TEST TƏTBİQİ - ƏTRAFLΙ STATUS (FİNAL)
+# ============================================================================
+
+library(shiny)
+library(shinydashboard)
+library(shinyjs)
+library(DBI)
+library(RSQLite)
+library(RPostgres)
+library(dplyr)
+library(ggplot2)
+library(tidyr)
+library(openxlsx)
+
+Sys.setenv(TZ = "Asia/Baku")
+
+get_sqlite_connection <- function() {
+  sqlite_path <- "database/sqlite/test_results_local.db"
+  dbConnect(SQLite(), sqlite_path)
+}
+
+create_excel_export <- function(test_session, school) {
+  tryCatch({
+    con <- get_sqlite_connection()
+    on.exit(dbDisconnect(con))
+    
+    results <- dbGetQuery(con, "
+      SELECT * FROM test_results 
+      WHERE test_session = ? AND synced_to_server = 0
+    ", params = list(test_session))
+    
+    if (nrow(results) == 0) return(NULL)
+    
+    desktop_path <- path.expand("~/Desktop/Test_Neticeler")
+    if (!dir.exists(desktop_path)) {
+      dir.create(desktop_path, recursive = TRUE)
+    }
+    
+    file_name <- paste0("Neticeler_", school, "_", 
+                        format(Sys.time(), "%Y%m%d_%H%M%S"), ".xlsx")
+    file_path <- file.path(desktop_path, file_name)
+    
+    write.xlsx(results, file_path)
+    
+    return(list(
+      success = TRUE,
+      path = file_path,
+      file_name = file_name,
+      row_count = nrow(results),
+      file_size = file.size(file_path)
+    ))
+    
+  }, error = function(e) {
+    return(list(success = FALSE, error = e$message))
+  })
+}
+
+send_to_postgresql <- function(test_session, server_ip = "192.168.1.64") {
+  start_time <- Sys.time()
+  
+  tryCatch({
+    con_sqlite <- get_sqlite_connection()
+    results <- dbGetQuery(con_sqlite, "
+      SELECT * FROM test_results 
+      WHERE test_session = ? AND synced_to_server = 0
+    ", params = list(test_session))
+    dbDisconnect(con_sqlite)
+    
+    if (nrow(results) == 0) {
+      return(list(success = FALSE, message = "Göndəriləcək nəticə yoxdur"))
+    }
+    
+    con_pg <- dbConnect(
+      Postgres(),
+      dbname = "onlayn_test_db",
+      host = server_ip,
+      port = 5432,
+      user = "test_admin",
+      password = "test12345",
+      connect_timeout = 10
+    )
+    
+    sent_count <- 0
+    
+    for (i in 1:nrow(results)) {
+      r <- results[i, ]
+      
+      dbExecute(con_pg, "
+        INSERT INTO test_results_raw (
+          user_id, test_session, school, grade, teacher,
+          question_id, question_text, subject, content_area,
+          selected_answer, correct_answer, is_correct, points,
+          difficulty, a_param, b_param, c_param,
+          fisher_info, exam_time_baku, timestamp, synced_to_server
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21);
+      ", params = unname(as.list(r[2:22])))
+      
+      sent_count <- sent_count + 1
+    }
+    
+    dbDisconnect(con_pg)
+    
+    con_sqlite <- get_sqlite_connection()
+    dbExecute(con_sqlite, "
+      UPDATE test_results 
+      SET synced_to_server = 1 
+      WHERE test_session = ?
+    ", params = list(test_session))
+    dbDisconnect(con_sqlite)
+    
+    end_time <- Sys.time()
+    duration <- as.numeric(difftime(end_time, start_time, units = "secs"))
+    
+    return(list(
+      success = TRUE,
+      sent_count = sent_count,
+      server = server_ip,
+      start_time = format(start_time, "%H:%M:%S"),
+      end_time = format(end_time, "%H:%M:%S"),
+      duration = round(duration, 2)
+    ))
+    
+  }, error = function(e) {
+    return(list(
+      success = FALSE,
+      error = e$message
+    ))
+  })
+}
+
+ui <- dashboardPage(
+  skin = "blue",
+  dashboardHeader(
+    title = tags$span("🎓 TESTLƏŞMƏ SİSTEMİ", 
+                      style = "font-size: 26px; font-weight: bold;"),
+    titleWidth = 500
+  ),
+  dashboardSidebar(disable = TRUE),
+  dashboardBody(
+    useShinyjs(),
+    
+    tags$script(HTML("
+      document.addEventListener('change', function(e) {
+        if (e.target.matches('input[type=radio]')) {
+          var name = e.target.name;
+          var value = e.target.value;
+          Shiny.setInputValue(name, value, {priority: 'event'});
+        }
+      });
+      
+      var timerInterval, remainingSeconds, warningShown = false;
+      
+      function startTimer(minutes) {
+        remainingSeconds = minutes * 60;
+        updateTimerDisplay();
+        timerInterval = setInterval(function() {
+          remainingSeconds--;
+          updateTimerDisplay();
+          if (remainingSeconds === 300 && !warningShown) {
+            alert('⚠️ DİQQƏT: 5 dəqiqə qalıb!');
+            warningShown = true;
+            $('#timer').addClass('timer-warning');
+          }
+          if (remainingSeconds <= 0) {
+            clearInterval(timerInterval);
+            alert('⏰ VAXT BİTDİ!');
+            $('#finish_btn').click();
+          }
+        }, 1000);
+      }
+      
+      function updateTimerDisplay() {
+        var minutes = Math.floor(remainingSeconds / 60);
+        var seconds = remainingSeconds % 60;
+        $('#timer').text('⏱️ ' + minutes + ':' + (seconds < 10 ? '0' : '') + seconds);
+        if (remainingSeconds <= 300) $('#timer').addClass('timer-warning');
+      }
+      
+      function stopTimer() {
+        if (timerInterval) { clearInterval(timerInterval); warningShown = false; }
+      }
+      
+      Shiny.addCustomMessageHandler('stopTimer', function() { stopTimer(); });
+    ")),
+    
+    tags$head(tags$style(HTML("
+      body, .content-wrapper { 
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        font-size: 22px;
+      }
+      .main-box {
+        background: white;
+        padding: 50px;
+        border-radius: 25px;
+        box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+        margin: 30px auto;
+        max-width: 1500px;
+        position: relative;
+      }
+      .timer-box {
+        position: fixed;
+        top: 20px;
+        right: 20px;
+        background: linear-gradient(135deg, #f39c12 0%, #e67e22 100%);
+        color: white;
+        padding: 20px 30px;
+        border-radius: 15px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+        z-index: 1000;
+        font-size: 32px;
+        font-weight: bold;
+        min-width: 220px;
+        text-align: center;
+      }
+      .timer-warning {
+        background: linear-gradient(135deg, #e74c3c 0%, #c0392b 100%);
+        animation: pulse 1s infinite;
+      }
+      @keyframes pulse {
+        0%, 100% { transform: scale(1); }
+        50% { transform: scale(1.05); }
+      }
+      .subject-header {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: white;
+        padding: 25px;
+        border-radius: 12px;
+        margin: 40px 0 20px 0;
+        font-size: 26px;
+        font-weight: bold;
+        text-align: center;
+      }
+      .question-item {
+        background: linear-gradient(135deg, #f9f9f9 0%, #ececec 100%);
+        padding: 35px;
+        margin: 25px 0;
+        border-radius: 15px;
+        border-left: 6px solid #3c8dbc;
+      }
+      .question-text {
+        font-size: 24px;
+        font-weight: bold;
+        color: #2c3e50;
+        margin-bottom: 20px;
+      }
+      .radio-card {
+        background: white;
+        border: 3px solid #ddd;
+        border-radius: 12px;
+        padding: 18px;
+        margin: 10px 0;
+        cursor: pointer;
+      }
+      .radio-card:hover {
+        border-color: #3c8dbc;
+        background: #f0f8ff;
+      }
+      input[type='radio'] {
+        width: 24px; 
+        height: 24px; 
+        margin-right: 15px;
+      }
+      .btn-finish {
+        background: linear-gradient(135deg, #00a65a 0%, #008d4c 100%);
+        color: white; 
+        font-size: 26px; 
+        padding: 20px 50px;
+        border: none; 
+        border-radius: 15px; 
+        font-weight: bold;
+        width: 100%; 
+        margin-top: 40px;
+      }
+      .status-card {
+        background: white;
+        border-radius: 15px;
+        padding: 25px;
+        margin: 20px 0;
+        box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        border-left: 6px solid;
+      }
+      .status-success { border-color: #28a745; }
+      .status-error { border-color: #dc3545; }
+      .status-warning { border-color: #ffc107; }
+      .status-info { border-color: #17a2b8; }
+      
+      .detail-row {
+        display: flex;
+        justify-content: space-between;
+        padding: 12px 0;
+        border-bottom: 1px solid #eee;
+        font-size: 18px;
+      }
+      .detail-label {
+        font-weight: bold;
+        color: #666;
+      }
+      .detail-value {
+        color: #333;
+      }
+      .big-number {
+        font-size: 3em;
+        font-weight: bold;
+        text-align: center;
+        margin: 20px 0;
+      }
+      .final-message {
+        background: linear-gradient(135deg, #28a745 0%, #20c997 100%);
+        color: white;
+        padding: 30px;
+        border-radius: 15px;
+        text-align: center;
+        margin: 30px 0;
+        box-shadow: 0 10px 30px rgba(40,167,69,0.3);
+      }
+    "))),
+    
+    uiOutput("main_content")
+  )
+)
+
+server <- function(input, output, session) {
+  
+  rv <- reactiveValues(
+    test_loaded = FALSE,
+    test_data = NULL,
+    questions = NULL,
+    test_finished = FALSE,
+    results = NULL,
+    send_status = list(),
+    sqlite_info = NULL
+  )
+  
+  output$main_content <- renderUI({
+    if (rv$test_finished) {
+      render_results()
+    } else if (!rv$test_loaded) {
+      render_test_selection()
+    } else {
+      render_test_form()
+    }
+  })
+  
+  render_test_selection <- function() {
+    available_tests_path <- "data/tests/available_tests.rds"
+    
+    if (file.exists(available_tests_path)) {
+      test_list <- readRDS(available_tests_path)
+      test_files <- paste0(test_list$tests$test_kodu, ".rds")
+    } else {
+      test_files <- list.files("data/tests/", pattern = "\\.rds$", full.names = FALSE)
+    }
+    
+    tags$div(
+      class = "main-box",
+      tags$h1("📚 TEST SEÇİMİ", 
+              style = "text-align:center; color:#3c8dbc; margin-bottom:40px;"),
+      
+      if (length(test_files) == 0) {
+        tags$div(
+          class = "alert alert-danger",
+          style = "font-size:22px; padding:25px;",
+          tags$h3("❌ Test tapılmadı!")
+        )
+      } else {
+        tagList(
+          selectInput("test_file_select", "📋 TEST:", 
+                      choices = c("Seçin..." = "", test_files), width = "100%"),
+          br(),
+          tags$div(
+            style = "background: #ecf0f1; padding: 35px; border-radius: 15px;",
+            tags$h3("👤 İSTİFADƏÇİ MƏLUMATLARI", 
+                    style = "margin-bottom:25px; color:#3c8dbc;"),
+            fluidRow(
+              column(6, textInput("user_id", "ID:", 
+                                  value = paste0("S", sample(10000:99999, 1)))),
+              column(6, textInput("student_name", "AD SOYAD:", 
+                                  placeholder = "Əli Məmmədov"))
+            ),
+            fluidRow(
+              column(4, textInput("school", "📘 MƏKTƏB:", 
+                                  placeholder = "Məktəb adı")),
+              column(4, selectInput("grade", "🏫 SİNİF:", 
+                                    choices = c("7","8","9","10","11"))),
+              column(4, textInput("teacher", "👩‍🏫 MÜƏLLİM:", 
+                                  placeholder = "Müəllim adı"))
+            ),
+            hr(),
+            tags$h4("📧 GÖNDƏRİLMƏ QURĞULARI:", 
+                    style = "color:#667eea; margin-top:25px;"),
+            fluidRow(
+              column(6, textInput("server_ip", "🖥️ Server IP:", 
+                                  value = "192.168.1.64",
+                                  placeholder = "192.168.1.64")),
+              column(6, textInput("admin_email", "📧 Admin Email:", 
+                                  value = "",
+                                  placeholder = "admin@example.com"))
+            )
+          ),
+          br(),
+          actionButton("load_test_btn", "🚀 BAŞLA", class = "btn-finish")
+        )
+      }
+    )
+  }
+  
+  observeEvent(input$load_test_btn, {
+    req(input$test_file_select, input$user_id, input$student_name)
+    
+    if (input$test_file_select == "" || nchar(trimws(input$student_name)) == 0) {
+      showNotification("❌ Məlumatları doldurun!", type = "error")
+      return()
+    }
+    
+    test_path <- file.path("data/tests", input$test_file_select)
+    
+    tryCatch({
+      rv$test_data <- readRDS(test_path)
+      rv$questions <- rv$test_data$questions
+      rv$test_loaded <- TRUE
+      showNotification("✅ Test yükləndi!", type = "message")
+    }, error = function(e) {
+      showNotification(paste0("❌ Xəta: ", e$message), type = "error")
+    })
+  })
+  
+  render_test_form <- function() {
+    req(rv$questions)
+    
+    test_muddeti <- if (!is.null(rv$test_data$test_info$test_muddeti)) {
+      rv$test_data$test_info$test_muddeti
+    } else { 90 }
+    
+    questions_ui <- lapply(seq_len(nrow(rv$questions)), function(i) {
+      q <- rv$questions[i, ]
+      
+      tagList(
+        if (i == 1 || rv$questions$fenn[i] != rv$questions$fenn[i - 1]) {
+          tags$div(class = "subject-header", toupper(q$fenn))
+        },
+        tags$div(
+          class = "question-item",
+          tags$div(class = "question-text", paste0("SUAL ", i, ": ", q$sual_metni)),
+          div(
+            lapply(c("A","B","C","D","E"), function(opt) {
+              variant_col <- paste0("variant_", tolower(opt))
+              tags$label(
+                class = "radio-card",
+                tags$input(type = "radio", name = paste0("q_", i), value = opt),
+                paste(opt, ")", q[[variant_col]])
+              )
+            })
+          )
+        )
+      )
+    })
+    
+    tags$div(
+      class = "main-box",
+      tags$div(id = "timer", class = "timer-box", "⏱️ --:--"),
+      tags$h2(paste0("📝 ", rv$test_data$test_info$test_adi), 
+              style = "text-align:center; color:#3c8dbc; margin-bottom:25px; font-size:36px;"),
+      tags$div(
+        style = "background:#d4edda; padding:20px; border-radius:10px; margin-bottom:30px;",
+        tags$p(paste0("👤 ", input$student_name, " | 🏫 ", input$grade, " | 📘 ", input$school),
+               style = "font-size:20px; margin:0; color:#155724;")
+      ),
+      tags$hr(style = "border-top:3px solid #3c8dbc; margin:40px 0;"),
+      questions_ui,
+      actionButton("finish_btn", "✅ TESTİ BİTİR", class = "btn-finish"),
+      tags$script(HTML(paste0("startTimer(", test_muddeti, ");")))
+    )
+  }
+  
+  observeEvent(input$finish_btn, {
+    req(rv$questions)
+    
+    session$sendCustomMessage(type = "stopTimer", message = list())
+    
+    answers <- lapply(seq_len(nrow(rv$questions)), function(i) {
+      q <- rv$questions[i, ]
+      sel_raw <- input[[paste0("q_", i)]]
+      selected_clean <- toupper(trimws(ifelse(is.null(sel_raw), "", as.character(sel_raw))))
+      correct_clean <- toupper(trimws(as.character(q$dogru_cavab)))
+      is_correct <- ifelse(nzchar(selected_clean) && 
+                             selected_clean %in% c("A","B","C","D","E") &&
+                             selected_clean == correct_clean, 1L, 0L)
+      
+      data.frame(
+        question_id = as.integer(q$question_id),
+        fenn = as.character(q$fenn),
+        selected_answer = selected_clean,
+        correct_answer = correct_clean,
+        is_correct = is_correct,
+        stringsAsFactors = FALSE
+      )
+    })
+    
+    rv$results <- bind_rows(answers)
+    test_session <- format(Sys.time(), "%Y%m%d_%H%M%S")
+    sqlite_start_time <- Sys.time()
+    
+    tryCatch({
+      con_local <- get_sqlite_connection()
+      on.exit(dbDisconnect(con_local))
+      
+      sql <- "
+        INSERT INTO test_results (
+          user_id, test_session, school, grade, teacher,
+          question_id, question_text, subject, content_area,
+          selected_answer, correct_answer, is_correct, points,
+          difficulty, a_param, b_param, c_param,
+          fisher_info, exam_time_baku, synced_to_server
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+      "
+      
+      for (i in seq_len(nrow(rv$results))) {
+        r <- rv$results[i, ]
+        q <- rv$questions[i, ]
+        fisher_info <- ifelse(!is.na(q$ayirdetme), round(q$ayirdetme^2 * 0.25, 3), NA)
+        
+        params <- list(
+          as.character(input$user_id), as.character(test_session),
+          as.character(input$school), as.character(input$grade), as.character(input$teacher),
+          as.integer(q$question_id), as.character(q$sual_metni),
+          as.character(q$fenn), as.character(q$mezmun_sahesi),
+          as.character(r$selected_answer), as.character(r$correct_answer),
+          as.integer(r$is_correct), as.integer(r$is_correct),
+          as.numeric(q$cetinlik), as.numeric(q$ayirdetme),
+          as.numeric(q$cetinlik), as.numeric(q$texminetme), as.numeric(fisher_info),
+          as.character(format(Sys.time(), "%Y-%m-%d %H:%M:%S", tz = "Asia/Baku")),
+          0L
+        )
+        
+        dbExecute(con_local, sql, params = params)
+      }
+      
+      sqlite_end_time <- Sys.time()
+      sqlite_duration <- as.numeric(difftime(sqlite_end_time, sqlite_start_time, units = "secs"))
+      
+      rv$sqlite_info <- list(
+        success = TRUE,
+        row_count = nrow(rv$results),
+        start_time = format(sqlite_start_time, "%H:%M:%S"),
+        end_time = format(sqlite_end_time, "%H:%M:%S"),
+        duration = round(sqlite_duration, 3),
+        db_path = "database/sqlite/test_results_local.db",
+        db_size = file.size("database/sqlite/test_results_local.db")
+      )
+      
+    }, error = function(e) {
+      rv$sqlite_info <- list(success = FALSE, error = e$message)
+    })
+    
+    status <- list()
+    excel_result <- create_excel_export(test_session, input$school)
+    status$excel <- excel_result
+    
+    if (!is.null(input$server_ip) && nchar(trimws(input$server_ip)) > 0) {
+      pg_result <- send_to_postgresql(test_session, input$server_ip)
+      status$postgresql <- pg_result
+    } else {
+      status$postgresql <- list(success = FALSE, message = "Server IP daxil edilməyib")
+    }
+    
+    rv$send_status <- status
+    rv$test_finished <- TRUE
+  })
+  
+  render_results <- function() {
+    req(rv$results)
+    
+    total <- nrow(rv$results)
+    correct <- sum(rv$results$is_correct, na.rm = TRUE)
+    percentage <- ifelse(total > 0, round(100 * correct / total, 1), 0)
+    
+    tags$div(
+      class = "main-box",
+      tags$h2("📊 TEST NƏTİCƏLƏRİ VƏ STATUS HESABATI", 
+              style = "text-align:center; color:#667eea; font-size:40px; margin-bottom:40px;"),
+      
+      tags$div(
+        style = "background:#d4edda; padding:20px; border-radius:10px; margin: 20px 0;",
+        tags$h3(paste0("👤 ", input$student_name, " | 🏫 ", input$school, " | ", input$grade, " sinif"), 
+                style = "margin:0; color:#155724;")
+      ),
+      
+      fluidRow(
+        column(4, tags$div(
+          style = "background:#00a65a; color:white; padding:25px; text-align:center; border-radius:15px;",
+          tags$h3("✅ DOĞRU", style = "margin:0 0 15px 0;"), 
+          tags$div(class = "big-number", correct)
+        )),
+        column(4, tags$div(
+          style = "background:#dd4b39; color:white; padding:25px; text-align:center; border-radius:15px;",
+          tags$h3("❌ SƏHV", style = "margin:0 0 15px 0;"), 
+          tags$div(class = "big-number", total - correct)
+        )),
+        column(4, tags$div(
+          style = "background:#f39c12; color:white; padding:25px; text-align:center; border-radius:15px;",
+          tags$h3("📊 FAİZ", style = "margin:0 0 15px 0;"), 
+          tags$div(class = "big-number", paste0(percentage, "%"))
+        ))
+      ),
+      
+      tags$hr(style = "margin: 40px 0; border-top: 3px solid #ddd;"),
+      
+      if (!is.null(rv$sqlite_info)) {
+        tags$div(
+          class = if(rv$sqlite_info$success) "status-card status-success" else "status-card status-error",
+          tags$h3("💾 LOKAL BAZA (SQLite)", style = "margin:0 0 20px 0;"),
+          if (rv$sqlite_info$success) {
+            tagList(
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Status:"),
+                       tags$span(class = "detail-value", "✅ Uğurlu")),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Yazılan nəticələr:"),
+                       tags$span(class = "detail-value", paste(rv$sqlite_info$row_count, "sətir"))),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Başlama vaxtı:"),
+                       tags$span(class = "detail-value", rv$sqlite_info$start_time)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Bitmə vaxtı:"),
+                       tags$span(class = "detail-value", rv$sqlite_info$end_time)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Müddət:"),
+                       tags$span(class = "detail-value", paste(rv$sqlite_info$duration, "saniyə"))),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Baza yolu:"),
+                       tags$span(class = "detail-value", rv$sqlite_info$db_path)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Baza ölçüsü:"),
+                       tags$span(class = "detail-value", paste(round(rv$sqlite_info$db_size/1024, 2), "KB")))
+            )
+          } else {
+            tags$div(class = "detail-row",
+                     tags$span(class = "detail-label", "Xəta:"),
+                     tags$span(class = "detail-value", rv$sqlite_info$error))
+          }
+        )
+      },
+      
+      if (!is.null(rv$send_status$excel)) {
+        tags$div(
+          class = if(rv$send_status$excel$success) "status-card status-success" else "status-card status-error",
+          tags$h3("📄 EXCEL FAYLI", style = "margin:0 0 20px 0;"),
+          if (rv$send_status$excel$success) {
+            tagList(
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Status:"),
+                       tags$span(class = "detail-value", "✅ Yaradıldı")),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Fayl adı:"),
+                       tags$span(class = "detail-value", rv$send_status$excel$file_name)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Yer:"),
+                       tags$span(class = "detail-value", "~/Desktop/Test_Neticeler/")),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Sətir sayı:"),
+                       tags$span(class = "detail-value", rv$send_status$excel$row_count)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Fayl ölçüsü:"),
+                       tags$span(class = "detail-value", paste(round(rv$send_status$excel$file_size/1024, 2), "KB")))
+            )
+          } else {
+            tags$div(class = "detail-row",
+                     tags$span(class = "detail-label", "Xəta:"),
+                     tags$span(class = "detail-value", rv$send_status$excel$error))
+          }
+        )
+      },
+      
+      if (!is.null(rv$send_status$postgresql)) {
+        tags$div(
+          class = if(rv$send_status$postgresql$success) "status-card status-success" else "status-card status-warning",
+          tags$h3("🖥️ MƏRKƏZLƏŞDΙRΙLMΙŞ SERVER (PostgreSQL)", style = "margin:0 0 20px 0;"),
+          if (rv$send_status$postgresql$success) {
+            tagList(
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Status:"),
+                       tags$span(class = "detail-value", "✅ Göndərildi")),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Server IP:"),
+                       tags$span(class = "detail-value", rv$send_status$postgresql$server)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Göndərilən nəticələr:"),
+                       tags$span(class = "detail-value", paste(rv$send_status$postgresql$sent_count, "sətir"))),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Başlama vaxtı:"),
+                       tags$span(class = "detail-value", rv$send_status$postgresql$start_time)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Bitmə vaxtı:"),
+                       tags$span(class = "detail-value", rv$send_status$postgresql$end_time)),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Göndərmə müddəti:"),
+                       tags$span(class = "detail-value", paste(rv$send_status$postgresql$duration, "saniyə"))),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Cədvəl:"),
+                       tags$span(class = "detail-value", "test_results_raw"))
+            )
+          } else {
+            tagList(
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", "Status:"),
+                       tags$span(class = "detail-value", "⚠️ Göndərilmədi")),
+              tags$div(class = "detail-row",
+                       tags$span(class = "detail-label", 
+                                 ifelse(!is.null(rv$send_status$postgresql$error), "Xəta:", "Səbəb:")),
+                       tags$span(class = "detail-value", 
+                                 ifelse(!is.null(rv$send_status$postgresql$error),
+                                        rv$send_status$postgresql$error,
+                                        rv$send_status$postgresql$message))),
+              tags$div(
+                style = "background: #fff3cd; padding: 15px; border-radius: 8px; margin-top: 15px;",
+                tags$p("💡 Excel faylı Desktop-da saxlanıldı. Şəbəkə bərpa olduqdan sonra əl ilə göndərə bilərsiniz.", 
+                       style = "margin:0;")
+              )
+            )
+          }
+        )
+      },
+      
+      tags$hr(style = "margin: 40px 0;"),
+      
+      tags$div(
+        class = "final-message",
+        tags$h2("✅ TƏŞƏKKÜRLƏR!", style = "margin: 0 0 15px 0;"),
+        tags$h4("Nəticələriniz uğurla qeyd edildi.", style = "margin: 0 0 10px 0;"),
+        tags$p("Proqramı bağlaya bilərsiniz.", style = "margin: 0; font-size: 20px;")
+      )
+    )
+  }
+}
+
+shinyApp(ui = ui, server = server)

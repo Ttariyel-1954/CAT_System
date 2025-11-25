@@ -1,0 +1,107 @@
+# ============================================
+# Database Konfiqurasiyası
+# ============================================
+
+library(DBI)
+library(RPostgres)
+library(RSQLite)
+
+# PostgreSQL bağlantı parametrləri
+get_postgres_connection <- function() {
+  con <- dbConnect(
+    RPostgres::Postgres(),
+    dbname = "cat_system",
+    host = "localhost",
+    port = 5432,
+    user = Sys.getenv("USER")
+  )
+  return(con)
+}
+
+# SQLite lokal baza (offline və cache üçün)
+get_sqlite_connection <- function() {
+  db_path <- "data/local_cache.sqlite"
+  con <- dbConnect(RSQLite::SQLite(), db_path)
+  return(con)
+}
+
+# Bağlantını test et
+test_postgres_connection <- function() {
+  tryCatch({
+    con <- get_postgres_connection()
+    result <- dbGetQuery(con, "SELECT 1 as test")
+    dbDisconnect(con)
+    return(TRUE)
+  }, error = function(e) {
+    return(FALSE)
+  })
+}
+
+# SQLite-də lokal kəş cədvəllərini yarat
+initialize_local_cache <- function() {
+  con <- get_sqlite_connection()
+  
+  # Items kəşi
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS items_cache (
+      item_id INTEGER PRIMARY KEY,
+      question_text TEXT,
+      correct_answer TEXT,
+      option_1 TEXT,
+      option_2 TEXT,
+      option_3 TEXT,
+      option_4 TEXT,
+      image_file TEXT,
+      discrimination REAL,
+      difficulty REAL,
+      guessing REAL,
+      upper_asymptote REAL,
+      difficulty_level TEXT,
+      subject_group TEXT,
+      synced_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  ")
+  
+  # Lokal sessiyalar (offline test üçün)
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS local_sessions (
+      session_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      student_code TEXT,
+      started_at TIMESTAMP,
+      completed_at TIMESTAMP,
+      synced BOOLEAN DEFAULT 0
+    )
+  ")
+  
+  # Lokal cavablar
+  dbExecute(con, "
+    CREATE TABLE IF NOT EXISTS local_responses (
+      response_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      session_id INTEGER,
+      item_id INTEGER,
+      selected_answer TEXT,
+      is_correct BOOLEAN,
+      theta_after REAL,
+      answered_at TIMESTAMP,
+      synced BOOLEAN DEFAULT 0
+    )
+  ")
+  
+  dbDisconnect(con)
+  message("✅ SQLite lokal kəş hazırlandı")
+}
+
+# PostgreSQL-dən SQLite-ə items sinxronizasiyası
+sync_items_to_local <- function() {
+  # PostgreSQL-dən məlumatları oxu
+  pg_con <- get_postgres_connection()
+  items <- dbGetQuery(pg_con, "SELECT * FROM items")
+  dbDisconnect(pg_con)
+  
+  # SQLite-ə yaz
+  sqlite_con <- get_sqlite_connection()
+  dbWriteTable(sqlite_con, "items_cache", items, overwrite = TRUE)
+  dbDisconnect(sqlite_con)
+  
+  message("✅ ", nrow(items), " sual lokal kəşə sinxronizasiya edildi")
+}

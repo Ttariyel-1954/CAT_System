@@ -1,0 +1,8 @@
+build-last-errors="[]"
+build-last-errors-base-dir=""
+build-last-outputs="[]"
+compile_pdf_state="{\"tab_visible\":false,\"running\":false,\"target_file\":\"\",\"output\":\"\",\"errors\":[]}"
+files.monitored-path=""
+find-in-files-state="{\"handle\":\"sgkds6y3hn1z8arc\",\"input\":\"showModal\",\"path\":\"~/Desktop/CAT_Noyabr\",\"regex\":false,\"ignoreCase\":true,\"results\":{\"file\":[\"~/Desktop/CAT_Noyabr/app.R\",\"~/Desktop/CAT_Noyabr/app.R.before_fix\",\"~/Desktop/CAT_Noyabr/app.R.no_timer_backup\",\"~/Desktop/CAT_Noyabr/app.R.old_timer\",\"~/Desktop/CAT_Noyabr/app.R.with_modal\"],\"line\":[757,757,754,754,758],\"lineValue\":[\"showModal(modalDialog(\",\"showModal(modalDialog(\",\"showModal(modalDialog(\",\"showModal(modalDialog(\",\"showModal(modalDialog(\"],\"matchOn\":[[0],[0],[0],[0],[0]],\"matchOff\":[[9],[9],[9],[9],[9]],\"replaceMatchOn\":[[],[],[],[],[]],\"replaceMatchOff\":[[],[],[],[],[]]},\"running\":false,\"replace\":false,\"preview\":false,\"gitFlag\":true,\"replacePattern\":\"\"}"
+imageDirtyState="1"
+saveActionState="0"

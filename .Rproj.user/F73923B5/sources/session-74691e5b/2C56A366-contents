@@ -1,0 +1,805 @@
+# ============================================================================
+# CAT SYSTEM - Computer Adaptive Testing
+# ============================================================================
+
+library(shiny)
+library(shinyjs)
+library(plotly)
+library(DT)
+
+source("config/database.R")
+source("config/app_settings.R")
+source("R/utils/database_functions.R")
+source("R/utils/cat_functions.R")
+
+# Məktəb siyahısı
+SCHOOLS <- list(
+  liseylər = c(
+    "Bakı Avropa Liseyı",
+    "Tərtər Respublika Liseyı", 
+    "Gəncə Humanitar Liseyı",
+    "Şəki Respublika Liseyı",
+    "Sumqayıt Fizika-Riyaziyyat Liseyı"
+  ),
+  gimnaziyalar = c(
+    "134 nömrəli Bakı şəhər Gimnaziyası",
+    "Nəsimi rayonu 7 nömrəli Gimnaziya",
+    "Yasamal rayonu 23 nömrəli Gimnaziya",
+    "Gəncə şəhər 12 nömrəli Gimnaziya",
+    "Mingəçevir şəhər 5 nömrəli Gimnaziya"
+  )
+)
+
+ui <- fluidPage(
+  useShinyjs(),
+  
+  tags$head(
+    tags$style(HTML("
+      body {
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        font-size: 18px;
+        margin: 0;
+        padding: 15px;
+        font-family: 'Inter', sans-serif;
+      }
+      
+      .main-box {
+        background: white;
+        padding: 40px;
+        border-radius: 20px;
+        box-shadow: 0 15px 40px rgba(0,0,0,0.3);
+        margin: 20px auto;
+        max-width: 1100px;
+        animation: slideUp 0.5s ease;
+      }
+      
+      @keyframes slideUp {
+        from { opacity: 0; transform: translateY(30px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+      
+      /* Timer */
+      .timer-box {
+        position: fixed;
+        top: 15px;
+        right: 15px;
+        background: linear-gradient(135deg, #f39c12, #e67e22);
+        color: white;
+        padding: 15px 25px;
+        border-radius: 12px;
+        box-shadow: 0 8px 25px rgba(0,0,0,0.4);
+        z-index: 1000;
+        font-size: 24px;
+        font-weight: bold;
+        min-width: 180px;
+        text-align: center;
+      }
+      
+      /* Login */
+      .login-header h1 {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        font-size: 2.8em;
+        font-weight: 800;
+        text-align: center;
+        margin-bottom: 10px;
+      }
+      
+      .login-header p {
+        color: #64748b;
+        font-size: 1.1em;
+        text-align: center;
+        font-weight: 500;
+        margin-bottom: 30px;
+      }
+      
+      .form-group {
+        margin-bottom: 20px;
+      }
+      
+      .form-group label {
+        display: block;
+        font-size: 1em;
+        font-weight: 600;
+        color: #1e293b;
+        margin-bottom: 8px;
+      }
+      
+      .form-group input, .form-group select {
+        width: 100%;
+        padding: 14px 18px;
+        font-size: 1em;
+        border: 2px solid #e2e8f0;
+        border-radius: 10px;
+        background: #f8fafc;
+      }
+      
+      .form-group input:focus, .form-group select:focus {
+        outline: none;
+        border-color: #6366f1;
+        background: white;
+      }
+      
+      /* Student Info */
+      .student-info {
+        background: #d4edda;
+        padding: 15px;
+        border-radius: 10px;
+        margin-bottom: 20px;
+      }
+      
+      .student-info p {
+        font-size: 16px;
+        margin: 0;
+        color: #155724;
+      }
+      
+      /* Progress - Compact, Same Width as Options Grid */
+      .progress-section {
+        background: linear-gradient(135deg, #f8f9fa, #e9ecef);
+        padding: 18px;
+        border-radius: 12px;
+        margin: 0 auto 20px auto;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.08);
+      }
+      
+      .progress-stats {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        margin-bottom: 15px;
+      }
+      
+      .stat-box {
+        text-align: center;
+        padding: 12px;
+        background: white;
+        border-radius: 10px;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+      }
+      
+      .stat-value {
+        font-size: 1.8em;
+        font-weight: 800;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+      }
+      
+      .stat-label {
+        font-size: 0.8em;
+        color: #64748b;
+        text-transform: uppercase;
+        font-weight: 700;
+        margin-top: 5px;
+        letter-spacing: 0.5px;
+      }
+      
+      .progress-bar-outer {
+        height: 12px;
+        background: #e2e8f0;
+        border-radius: 15px;
+        overflow: hidden;
+      }
+      
+      .progress-bar-inner {
+        height: 100%;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        transition: width 0.6s ease;
+      }
+      
+      /* Question - Compact */
+      .question-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 20px;
+      }
+      
+      .question-badge {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: white;
+        padding: 8px 18px;
+        border-radius: 50px;
+        font-size: 1em;
+        font-weight: 700;
+      }
+      
+      .difficulty-badge {
+        padding: 6px 15px;
+        border-radius: 50px;
+        font-size: 0.85em;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+      
+      .question-text {
+        font-size: 1.15em;
+        color: #1e293b;
+        line-height: 1.6;
+        margin-bottom: 20px;
+        font-weight: 600;
+      }
+      
+      .question-image {
+        text-align: center;
+        margin: 20px 0;
+        padding: 15px;
+        background: #f8fafc;
+        border-radius: 15px;
+      }
+      
+      .question-image img {
+        max-width: 100%;
+        max-height: 350px;
+        border-radius: 12px;
+      }
+      
+      /* Radio Cards - 2x2 Grid */
+      .options-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 12px;
+        margin: 20px 0;
+      }
+      
+      .radio-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        background: white;
+        border: 3px solid #ddd;
+        border-radius: 12px;
+        padding: 14px 16px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        min-height: 65px;
+      }
+      
+      .radio-card:hover {
+        border-color: #667eea;
+        background: #f0f8ff;
+        transform: translateX(3px);
+      }
+      
+      .radio-card input[type='radio'] {
+        width: 22px;
+        height: 22px;
+        margin: 0;
+        accent-color: #667eea;
+        cursor: pointer;
+        flex-shrink: 0;
+      }
+      
+      .radio-card strong {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 42px;
+        height: 42px;
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        color: white;
+        border-radius: 10px;
+        font-size: 1.4em;
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+      
+      .radio-card span {
+        flex: 1;
+        font-size: 1em;
+        color: #2c3e50;
+        font-weight: 500;
+        line-height: 1.4;
+      }
+      
+      .radio-card.selected {
+        background: linear-gradient(135deg, #667eea, #764ba2);
+        border-color: #764ba2;
+        transform: translateX(5px);
+        box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
+      }
+      
+      .radio-card.selected strong {
+        background: white;
+        color: #667eea;
+      }
+      
+      .radio-card.selected span {
+        color: white;
+        font-weight: 600;
+      }
+      
+      /* Button */
+      .btn-finish {
+        background: linear-gradient(135deg, #00a65a, #008d4c);
+        color: white;
+        font-size: 1.2em;
+        padding: 15px 40px;
+        border: none;
+        border-radius: 12px;
+        font-weight: bold;
+        width: 100%;
+        margin-top: 25px;
+        cursor: pointer;
+        transition: all 0.3s ease;
+      }
+      
+      .btn-finish:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 20px rgba(0, 166, 90, 0.4);
+      }
+      
+      /* Results - Smaller Cards */
+      .big-number {
+        font-size: 2.2em;
+        font-weight: bold;
+        text-align: center;
+        margin: 10px 0;
+      }
+      
+      .results-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 15px;
+        margin: 20px 0;
+      }
+      
+      .result-card {
+        padding: 18px;
+        text-align: center;
+        border-radius: 12px;
+        color: white;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      }
+      
+      .result-card h3 {
+        margin: 0 0 8px 0;
+        font-size: 1em;
+      }
+      
+      /* Table styling */
+      .table-container {
+        background: white;
+        padding: 20px;
+        border-radius: 15px;
+        margin: 20px 0;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      }
+      
+      .dataTables_wrapper {
+        font-size: 0.9em;
+      }
+    ")),
+    
+    tags$script(HTML("
+      document.addEventListener('change', function(e) {
+        if (e.target.matches('input[type=radio]')) {
+          var label = e.target.closest('.radio-card');
+          var container = e.target.closest('.options-grid');
+          container.querySelectorAll('.radio-card').forEach(function(card) {
+            card.classList.remove('selected');
+          });
+          label.classList.add('selected');
+          
+          var name = e.target.name;
+          var value = e.target.value;
+          Shiny.setInputValue(name, value, {priority: 'event'});
+        }
+      });
+      
+      var timerInterval, totalSeconds = 0;
+      
+      function startTimer() {
+        var startTime = new Date().getTime();
+        timerInterval = setInterval(function() {
+          var now = new Date().getTime();
+          totalSeconds = Math.floor((now - startTime) / 1000);
+          var hours = Math.floor(totalSeconds / 3600);
+          var minutes = Math.floor((totalSeconds % 3600) / 60);
+          var seconds = totalSeconds % 60;
+          
+          $('#timer').text('⏱️ ' + 
+            (hours < 10 ? '0' + hours : hours) + ':' +
+            (minutes < 10 ? '0' + minutes : minutes) + ':' +
+            (seconds < 10 ? '0' + seconds : seconds));
+        }, 1000);
+      }
+      
+      function stopTimer() {
+        if (timerInterval) clearInterval(timerInterval);
+        return totalSeconds;
+      }
+      
+      Shiny.addCustomMessageHandler('stopTimer', function() { stopTimer(); });
+    "))
+  ),
+  
+  uiOutput("main_content")
+)
+
+server <- function(input, output, session) {
+  
+  rv <- reactiveValues(
+    screen = "login",
+    cat_state = NULL,
+    student_name = "",
+    school = "",
+    grade = ""
+  )
+  
+  output$main_content <- renderUI({
+    if (rv$screen == "login") {
+      render_login()
+    } else if (rv$screen == "test") {
+      render_test()
+    } else if (rv$screen == "results") {
+      render_results()
+    }
+  })
+  
+  # ============================================
+  # LOGIN
+  # ============================================
+  
+  render_login <- function() {
+    school_choices <- c(
+      "Seçin..." = "",
+      "LISEYLƏR" = "",
+      setNames(SCHOOLS$liseylər, SCHOOLS$liseylər),
+      "GİMNAZİYALAR" = "",
+      setNames(SCHOOLS$gimnaziyalar, SCHOOLS$gimnaziyalar)
+    )
+    
+    tags$div(
+      class = "main-box",
+      div(class = "login-header",
+        h1("🎓 CAT System"),
+        p("Computer Adaptive Testing")
+      ),
+      
+      div(class = "form-group",
+        tags$label("👤 Ad və Soyad"),
+        textInput("student_name", NULL, placeholder = "Ayşən Məmmədova")
+      ),
+      
+      div(class = "form-group",
+        tags$label("🏫 Məktəb / Lisey / Gimnaziya"),
+        selectInput("school", NULL, choices = school_choices)
+      ),
+      
+      div(class = "form-group",
+        tags$label("📚 Sinif"),
+        selectInput("grade", NULL, choices = c("Seçin..." = "", 5:11))
+      ),
+      
+      div(class = "form-group",
+        tags$label("🆔 Şagird Kodu"),
+        textInput("student_code", NULL, placeholder = "EDU2025001")
+      ),
+      
+      actionButton("start_test", "🚀 İMTAHANA BAŞLA", class = "btn-finish")
+    )
+  }
+  
+  observeEvent(input$start_test, {
+    req(input$student_name, input$school, input$grade, input$student_code)
+    
+    if(nchar(input$student_name) < 3 || input$school == "" || 
+       input$grade == "" || nchar(input$student_code) < 3) {
+      showNotification("❌ Bütün məlumatları doldurun!", type = "error")
+      return()
+    }
+    
+    rv$student_name <- input$student_name
+    rv$school <- input$school
+    rv$grade <- input$grade
+    
+    state <- initialize_cat_session(input$student_code, max_items = 15)
+    rv$cat_state <- state
+    rv$screen <- "test"
+  })
+  
+  # ============================================
+  # TEST
+  # ============================================
+  
+  render_test <- function() {
+    req(rv$cat_state)
+    state <- rv$cat_state
+    item <- state$current_item
+    
+    progress_pct <- (state$current_item_number / state$max_items) * 100
+    
+    diff_color <- switch(item$difficulty_level,
+      "Çox_Asan" = "#10b981", "Asan" = "#3b82f6",
+      "Orta" = "#f59e0b", "Çətin" = "#ef4444",
+      "Çox_çətin" = "#7c3aed", "#64748b"
+    )
+    diff_text <- gsub("_", " ", item$difficulty_level)
+    
+    options <- c(item$option_1, item$option_2, item$option_3, item$option_4)
+    options <- options[!is.na(options)]
+    letters <- c("A", "B", "C", "D")
+    
+    tagList(
+      tags$script(HTML("if(typeof startTimer === 'function') startTimer();")),
+      div(id = "timer", class = "timer-box", "⏱️ 00:00:00"),
+      
+      tags$div(
+        class = "main-box",
+        
+        tags$h2("📝 KOMPÜTER ADAPTİV İMTAHAN", 
+                style = "text-align:center; color:#667eea; margin-bottom:20px; font-size:28px;"),
+        
+        div(class = "student-info",
+          tags$p(paste0("👤 ", rv$student_name, " | 🏫 ", rv$school, " | 📚 ", rv$grade, " sinif"))
+        ),
+        
+        div(class = "progress-section",
+          div(class = "progress-stats",
+            div(class = "stat-box",
+              div(class = "stat-value", paste0(state$current_item_number + 1, "/", state$max_items)),
+              div(class = "stat-label", "Sual №")
+            ),
+            div(class = "stat-box",
+              div(class = "stat-value", round(state$theta, 2)),
+              div(class = "stat-label", "Qabiliyyət (θ)")
+            ),
+            div(class = "stat-box",
+              div(class = "stat-value", round(state$se, 2)),
+              div(class = "stat-label", "Dəqiqlik (SE)")
+            )
+          ),
+          div(class = "progress-bar-outer",
+            div(class = "progress-bar-inner", style = paste0("width:", progress_pct, "%;"))
+          )
+        ),
+        
+        div(class = "question-header",
+          div(class = "question-badge", paste0("SUAL ", state$current_item_number + 1)),
+          div(class = "difficulty-badge", 
+              style = paste0("background:", diff_color, "; color:white;"), diff_text)
+        ),
+        
+        div(class = "question-text", HTML(item$question_text)),
+        
+        if(!is.na(item$image_file)) {
+          div(class = "question-image", img(src = paste0("images/", item$image_file)))
+        },
+        
+        div(class = "options-grid",
+          lapply(seq_along(options), function(i) {
+            tags$label(
+              class = "radio-card",
+              tags$input(type = "radio", 
+                        name = paste0("q_", state$current_item_number),
+                        value = options[i]),
+              tags$strong(letters[i]),
+              tags$span(options[i])
+            )
+          })
+        ),
+        
+        actionButton("submit_answer", "✅ TƏSDİQ ET", class = "btn-finish")
+      )
+    )
+  }
+  
+  observeEvent(input$submit_answer, {
+    req(rv$cat_state)
+    
+    answer_name <- paste0("q_", rv$cat_state$current_item_number)
+    selected <- input[[answer_name]]
+    
+    if(is.null(selected) || selected == "") {
+      showNotification("❌ Cavab seçin!", type = "error")
+      return()
+    }
+    
+    new_state <- process_response(rv$cat_state, selected)
+    rv$cat_state <- new_state
+    
+    if (new_state$is_finished) {
+      session$sendCustomMessage(type = "stopTimer", message = list())
+      rv$screen <- "results"
+    } else {
+      rv$screen <- "test"
+    }
+  })
+  
+  # ============================================
+  # RESULTS
+  # ============================================
+  
+  render_results <- function() {
+    req(rv$cat_state)
+    state <- rv$cat_state
+    results <- format_test_results(state$session_id)
+    responses <- get_session_responses(state$session_id)
+    
+    tags$div(
+      class = "main-box",
+      
+      tags$h2("📊 TEST NƏTİCƏLƏRİ",
+              style = "text-align:center; color:#667eea; font-size:32px; margin-bottom:25px;"),
+      
+      div(class = "student-info",
+        tags$p(paste0("👤 ", rv$student_name, " | 🏫 ", rv$school, " | ", rv$grade, " sinif"))
+      ),
+      
+      div(class = "results-grid",
+        div(class = "result-card", style = "background:#00a65a;",
+          tags$h3("✅ DOĞRU"),
+          div(class = "big-number", results$correct_items)
+        ),
+        div(class = "result-card", style = "background:#dd4b39;",
+          tags$h3("❌ SƏHV"),
+          div(class = "big-number", results$total_items - results$correct_items)
+        ),
+        div(class = "result-card", style = "background:#f39c12;",
+          tags$h3("📊 FAİZ"),
+          div(class = "big-number", paste0(results$accuracy, "%"))
+        )
+      ),
+      
+      tags$hr(style = "margin:25px 0; border-top:2px solid #ddd;"),
+      
+      # Progression Cədvəli
+      div(class = "table-container",
+        tags$h3("📋 Hər Sual üzrə Qabiliyyət və Dəqiqlik", 
+                style = "margin-bottom:15px; color:#667eea; font-size:1.3em;"),
+        DTOutput("progression_table")
+      ),
+      
+      # Qrafiklər
+      fluidRow(
+        column(6,
+          div(style = "background:white; padding:18px; border-radius:12px; box-shadow:0 3px 8px rgba(0,0,0,0.1);",
+            tags$h3("📈 Qabiliyyət Səviyyəsi və Dəqiqlik İntervalı", 
+                    style = "margin-bottom:12px; font-size:1.1em; color:#667eea;"),
+            plotlyOutput("theta_se_chart", height = "320px")
+          )
+        ),
+        column(6,
+          div(style = "background:white; padding:18px; border-radius:12px; box-shadow:0 3px 8px rgba(0,0,0,0.1);",
+            tags$h3("📊 Çətinlik Səviyyəsi üzrə", 
+                    style = "margin-bottom:12px; font-size:1.1em; color:#667eea;"),
+            plotlyOutput("difficulty_chart", height = "320px")
+          )
+        )
+      ),
+      
+      br(),
+      
+      div(style = "background:linear-gradient(135deg, #28a745, #20c997); color:white; padding:20px; border-radius:12px; text-align:center;",
+        tags$h2("✅ TƏŞƏKKÜRLƏR!", style = "margin:0 0 10px 0; font-size:1.8em;"),
+        tags$p("Nəticələriniz uğurla qeyd edildi.", style = "margin:0; font-size:16px;")
+      )
+    )
+  }
+  
+  # Progression cədvəl
+  output$progression_table <- renderDT({
+    req(rv$cat_state)
+    responses <- get_session_responses(rv$cat_state$session_id)
+    
+    progression_data <- data.frame(
+      `Sual №` = 1:nrow(responses),
+      `Qabiliyyət (θ)` = round(responses$theta_after, 3),
+      `Dəqiqlik (SE)` = round(responses$se_after, 3),
+      `95% İnterval` = paste0("[", 
+                              round(responses$theta_after - 1.96*responses$se_after, 2), 
+                              " ; ", 
+                              round(responses$theta_after + 1.96*responses$se_after, 2), 
+                              "]"),
+      `Cavab` = ifelse(responses$is_correct, "✓ Düzgün", "✗ Səhv"),
+      `Çətinlik (b)` = round(responses$difficulty, 2),
+      check.names = FALSE
+    )
+    
+    datatable(
+      progression_data,
+      options = list(
+        pageLength = 15,
+        dom = 't',
+        ordering = FALSE,
+        language = list(emptyTable = "Məlumat yoxdur")
+      ),
+      rownames = FALSE
+    ) %>%
+      formatStyle(
+        'Cavab',
+        backgroundColor = styleEqual(
+          c("✓ Düzgün", "✗ Səhv"),
+          c('#d4edda', '#f8d7da')
+        )
+      )
+  })
+  
+  # Theta ilə SE intervalı (rəngli ribbon/error bar)
+  output$theta_se_chart <- renderPlotly({
+    req(rv$cat_state)
+    responses <- get_session_responses(rv$cat_state$session_id)
+    
+    x_vals <- 1:nrow(responses)
+    theta_vals <- responses$theta_after
+    se_vals <- responses$se_after
+    
+    # 95% confidence interval
+    upper <- theta_vals + 1.96 * se_vals
+    lower <- theta_vals - 1.96 * se_vals
+    
+    plot_ly() %>%
+      # Dəqiqlik intervalı (ribbon)
+      add_trace(
+        x = c(x_vals, rev(x_vals)),
+        y = c(upper, rev(lower)),
+        type = 'scatter',
+        mode = 'none',
+        fill = 'toself',
+        fillcolor = 'rgba(255, 152, 0, 0.2)',
+        line = list(width = 0),
+        showlegend = TRUE,
+        name = '95% Dəqiqlik İntervalı',
+        hoverinfo = 'skip'
+      ) %>%
+      # Theta xətti
+      add_trace(
+        x = x_vals,
+        y = theta_vals,
+        type = 'scatter',
+        mode = 'lines+markers',
+        name = 'Qabiliyyət (θ)',
+        line = list(color = '#8b5cf6', width = 3),
+        marker = list(
+          size = 10,
+          color = '#6366f1',
+          line = list(color = 'white', width = 2)
+        )
+      ) %>%
+      layout(
+        xaxis = list(title = "Sual Nömrəsi", titlefont = list(size = 12)),
+        yaxis = list(title = "Theta (θ)", titlefont = list(size = 12)),
+        legend = list(
+          x = 0.02,
+          y = 0.98,
+          bgcolor = 'rgba(255,255,255,0.8)',
+          bordercolor = '#ddd',
+          borderwidth = 1
+        ),
+        hovermode = 'x unified',
+        plot_bgcolor = '#f8fafc',
+        paper_bgcolor = '#ffffff'
+      )
+  })
+  
+  # Çətinlik qrafiki
+  output$difficulty_chart <- renderPlotly({
+    req(rv$cat_state)
+    results <- format_test_results(rv$cat_state$session_id)
+    
+    plot_ly(
+      x = results$difficulty_performance$level,
+      y = results$difficulty_performance$correct,
+      type = 'bar',
+      marker = list(
+        color = c('#10b981', '#3b82f6', '#f59e0b', '#ef4444'),
+        line = list(color = 'white', width = 2)
+      ),
+      text = results$difficulty_performance$correct,
+      textposition = 'outside',
+      textfont = list(size = 14, color = '#1e293b')
+    ) %>%
+      layout(
+        xaxis = list(title = "", titlefont = list(size = 12)),
+        yaxis = list(title = "Düzgün Cavablar", titlefont = list(size = 12)),
+        showlegend = FALSE,
+        plot_bgcolor = '#f8fafc',
+        paper_bgcolor = '#ffffff'
+      )
+  })
+}
+
+shinyApp(ui = ui, server = server)

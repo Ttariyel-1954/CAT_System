@@ -1,0 +1,128 @@
+# ============================================
+# Excel məlumatlarını PostgreSQL-ə yükləmək
+# ============================================
+
+library(readxl)
+library(DBI)
+library(RPostgres)
+
+
+
+# Excel faylını oxuyaq
+cat(" Excel faylı oxunur...\n")
+items_data <- read_excel("data/raw/Tam_baza_5.xlsx")
+
+cat("✅ Tapıldı:", nrow(items_data), "sual\n\n")
+
+# PostgreSQL-ə bağlanaq
+cat("🔌 PostgreSQL-ə qoşulur...\n")
+
+con <- dbConnect(
+  RPostgres::Postgres(),
+  dbname = "cat_system",
+  host = "localhost",
+  port = 5432,
+  user = Sys.getenv("USER")  # Mac-də cari istifadəçi adı
+)
+
+cat("Bağlantı uğurlu!\n\n")
+
+# Məlumatları hazırlayaq
+cat("🔧 Məlumatlar hazırlanır...\n")
+
+items_df <- data.frame(
+  question_text = items_data$Question,
+  correct_answer = items_data$Answer,
+  option_1 = items_data$Option.1,
+  option_2 = items_data$Option.2,
+  option_3 = items_data$Option.3,
+  option_4 = items_data$Option.4,
+  image_file = ifelse(is.na(items_data$Şəkil), NA, items_data$Şəkil),
+  discrimination = items_data$a,
+  difficulty = items_data$b,
+  guessing = items_data$c,
+  upper_asymptote = items_data$d,
+  difficulty_level = items_data$Seviyye,
+  subject_group = items_data$Group,
+  stringsAsFactors = FALSE
+)
+
+cat("✅ Məlumatlar strukturlaşdırıldı\n\n")
+
+# Bazaya yazaq
+cat("💾 PostgreSQL-ə yazılır...\n")
+
+dbWriteTable(
+  conn = con,
+  name = "items",
+  value = items_df,
+  append = TRUE,
+  row.names = FALSE
+)
+
+cat("✅ Uğurla yazıldı!\n\n")
+
+# Yoxlayaq
+count <- dbGetQuery(con, "SELECT COUNT(*) as count FROM items")
+cat("📊 Bazada ümumi sual sayı:", count$count, "\n\n")
+
+# Bir neçə nümunə görək
+cat("🔍 İlk 3 sual:\n")
+
+sample_items <- dbGetQuery(con, "
+  SELECT 
+    item_id,
+    LEFT(question_text, 50) as question_preview,
+    difficulty,
+    discrimination,
+    difficulty_level,
+    subject_group
+  FROM items 
+  LIMIT 3
+")
+print(sample_items)
+
+cat("\n📈 Çətinlik səviyyəsi üzrə bölgü:\n")
+level_stats <- dbGetQuery(con, "
+  SELECT 
+    difficulty_level,
+    COUNT(*) as count,
+    ROUND(AVG(difficulty), 2) as avg_difficulty,
+    ROUND(AVG(discrimination), 2) as avg_discrimination
+  FROM items
+  GROUP BY difficulty_level
+  ORDER BY 
+    CASE difficulty_level
+      WHEN 'Çox_Asan' THEN 1
+      WHEN 'Asan' THEN 2
+      WHEN 'Orta' THEN 3
+      WHEN 'Çətin' THEN 4
+      ELSE 5
+    END
+")
+print(level_stats)
+
+cat("\n📚 Mövzu qrupları:\n")
+group_stats <- dbGetQuery(con, "
+  SELECT 
+    subject_group,
+    COUNT(*) as count
+  FROM items
+  GROUP BY subject_group
+  ORDER BY count DESC
+")
+print(group_stats)
+
+cat("\n🖼️ Şəkilli suallar:\n")
+image_stats <- dbGetQuery(con, "
+  SELECT 
+    COUNT(*) as total_items,
+    COUNT(image_file) as items_with_images,
+    COUNT(*) - COUNT(image_file) as items_without_images
+  FROM items
+")
+print(image_stats)
+
+# Bağlantını bağlayaq
+dbDisconnect(con)
+cat("\n✅ Proses tamamlandı!\n")

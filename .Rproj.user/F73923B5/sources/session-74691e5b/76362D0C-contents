@@ -1,0 +1,32 @@
+# ============================================
+# Database Konfiqurasiyası
+# ============================================
+
+library(DBI)
+library(RPostgres)
+
+# PostgreSQL konfiqurasiyası
+PG_CONFIG <- list(
+  dbname = "cat_system",  # əvvəlki ad
+  host = "localhost",
+  port = 5432,
+  user = Sys.getenv("USER")
+)
+
+# PostgreSQL bağlantısı
+get_postgres_connection <- function() {
+  tryCatch({
+    con <- dbConnect(
+      Postgres(),
+      dbname = PG_CONFIG$dbname,
+      host = PG_CONFIG$host,
+      port = PG_CONFIG$port,
+      user = PG_CONFIG$user
+    )
+    return(con)
+  }, error = function(e) {
+    warning("PostgreSQL bağlantı xətası: ", e$message)
+    return(NULL)
+  })
+}
+

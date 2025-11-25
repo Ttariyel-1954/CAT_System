@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="az">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAT Layihəsi - Struktur və Komandalar</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+        }
+        
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 40px;
+            text-align: center;
+        }
+        
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.2);
+        }
+        
+        .header p {
+            font-size: 1.2em;
+            opacity: 0.9;
+        }
+        
+        .content {
+            padding: 40px;
+        }
+        
+        .section {
+            margin-bottom: 40px;
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        
+        .section h2 {
+            color: #667eea;
+            font-size: 2em;
+            margin-bottom: 20px;
+            border-bottom: 3px solid #667eea;
+            padding-bottom: 10px;
+        }
+        
+        .section h3 {
+            color: #764ba2;
+            font-size: 1.5em;
+            margin: 25px 0 15px 0;
+        }
+        
+        .command-block {
+            background: #2d3748;
+            color: #e2e8f0;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 15px 0;
+            position: relative;
+            font-family: 'Courier New', monospace;
+            overflow-x: auto;
+        }
+        
+        .command-block::before {
+            content: '$ Terminal';
+            position: absolute;
+            top: -10px;
+            left: 15px;
+            background: #4a5568;
+            padding: 2px 10px;
+            border-radius: 5px;
+            font-size: 0.8em;
+            color: #a0aec0;
+        }
+        
+        .command {
+            color: #68d391;
+            font-weight: bold;
+        }
+        
+        .comment {
+            color: #90cdf4;
+            font-style: italic;
+        }
+        
+        .explanation {
+            background: #fff5e1;
+            border-left: 4px solid #ffa500;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        
+        .explanation strong {
+            color: #ff8c00;
+            display: block;
+            margin-bottom: 8px;
+        }
+        
+        .tree-structure {
+            background: #1a202c;
+            color: #48bb78;
+            padding: 25px;
+            border-radius: 10px;
+            font-family: 'Courier New', monospace;
+            overflow-x: auto;
+            line-height: 1.8;
+        }
+        
+        .folder {
+            color: #4299e1;
+            font-weight: bold;
+        }
+        
+        .file {
+            color: #ed8936;
+        }
+        
+        .important {
+            background: #fff0f0;
+            border-left: 4px solid #e53e3e;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        
+        .important strong {
+            color: #e53e3e;
+        }
+        
+        .success {
+            background: #f0fff4;
+            border-left: 4px solid #38a169;
+            padding: 15px;
+            margin: 15px 0;
+            border-radius: 5px;
+        }
+        
+        .success strong {
+            color: #38a169;
+        }
+        
+        .info-box {
+            background: linear-gradient(135deg, #e0f2fe 0%, #dbeafe 100%);
+            border: 2px solid #3b82f6;
+            border-radius: 10px;
+            padding: 20px;
+            margin: 20px 0;
+        }
+        
+        .info-box h4 {
+            color: #1e40af;
+            margin-bottom: 10px;
+        }
+        
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 20px 0;
+            background: white;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: bold;
+        }
+        
+        td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        
+        tr:hover {
+            background: #f7fafc;
+        }
+        
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85em;
+            font-weight: bold;
+            margin-right: 8px;
+        }
+        
+        .badge-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .badge-success {
+            background: #48bb78;
+            color: white;
+        }
+        
+        .badge-warning {
+            background: #ed8936;
+            color: white;
+        }
+        
+        .badge-info {
+            background: #4299e1;
+            color: white;
+        }
+        
+        .copy-btn {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: #4a5568;
+            color: white;
+            border: none;
+            padding: 5px 15px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 0.85em;
+        }
+        
+        .copy-btn:hover {
+            background: #2d3748;
+        }
+        
+        @media print {
+            body {
+                background: white;
+            }
+            .container {
+                box-shadow: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎓 CAT Layihəsi</h1>
+            <p>Computer Adaptive Testing - Layihə Strukturu və Terminal Komandaları</p>
+            <p style="font-size: 0.9em; margin-top: 10px;">Azerbaijan Education Institute | Tariyel Talıbov</p>
+        </div>
+        
+        <div class="content">
+            
+            <!-- Giriş -->
+            <div class="section">
+                <h2>📋 Layihə Haqqında</h2>
+                <p style="font-size: 1.1em; margin-bottom: 15px;">
+                    Bu sənəd <strong>Computer Adaptive Testing (CAT)</strong> sisteminin tam strukturunu və 
+                    yaradılma prosesində istifadə olunan bütün terminal komandalarını əhatə edir.
+                </p>
+                
+                <div class="info-box">
+                    <h4>🎯 Layihənin Məqsədi</h4>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li>Item Response Theory (IRT) əsaslı adaptiv testləşmə</li>
+                        <li>Dual database arxitekturası (PostgreSQL + SQLite)</li>
+                        <li>Real-vaxt nəticə hesablama və vizuallaşdırma</li>
+                        <li>Nəfis və müasir istifadəçi interfeysi</li>
+                        <li>Miqyaslana bilən və genişlənə bilən struktur</li>
+                    </ul>
+                </div>
+            </div>
+
+            <!-- Mərhələ 1 -->
+            <div class="section">
+                <h2>🏗️ Mərhələ 1: Layihə Strukturunun Yaradılması</h2>
+                
+                <h3>1.1 Qovluq Strukturunun Yaradılması</h3>
+                
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># CAT_Noyabr qovluğuna keçirik</span>
+<span class="command">cd</span> ~/Desktop/CAT_Noyabr</pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <code>cd</code> (change directory) əmri ilə istifadəçinin Desktop-unda yerləşən CAT_Noyabr qovluğuna daxil oluruq.
+                    <code>~</code> simvolu home directory-ni (ev qovluğunu) göstərir.
+                </div>
+
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># Bütün lazımi qovluqları yaradırıq</span>
+<span class="command">mkdir -p</span> R/modules R/utils R/cat_engine
+<span class="command">mkdir -p</span> data/raw data/processed data/backup
+<span class="command">mkdir -p</span> sql/postgresql sql/sqlite sql/migrations
+<span class="command">mkdir -p</span> www/css www/js www/images www/fonts
+<span class="command">mkdir -p</span> config
+<span class="command">mkdir -p</span> logs/app logs/cat logs/database
+<span class="command">mkdir -p</span> docs/user_manual docs/technical
+<span class="command">mkdir -p</span> output/reports output/results
+<span class="command">mkdir -p</span> temp</pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li><code>mkdir</code> - make directory, yəni qovluq yaratmaq əmri</li>
+                        <li><code>-p</code> flag-ı - parent directories-i avtomatik yaradır və əgər qovluq varsa xəta vermir</li>
+                        <li>Məsələn: <code>R/modules</code> yaradarkən əvvəlcə <code>R</code>, sonra onun içində <code>modules</code> yaradır</li>
+                    </ul>
+                </div>
+
+                <h3>1.2 Qovluqların Təyinatı</h3>
+                
+                <table>
+                    <tr>
+                        <th>Qovluq</th>
+                        <th>Təyinatı</th>
+                        <th>Alt-qovluqlar</th>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-primary">R/</span></td>
+                        <td>R proqramlaşdırma dili ilə yazılmış bütün kod faylları</td>
+                        <td>modules, utils, cat_engine</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-success">data/</span></td>
+                        <td>Bütün məlumat faylları (Excel, CSV və s.)</td>
+                        <td>raw, processed, backup</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-warning">sql/</span></td>
+                        <td>Verilənlər bazası skriptləri və sxemləri</td>
+                        <td>postgresql, sqlite, migrations</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-info">www/</span></td>
+                        <td>Web interfeysi üçün statik fayllar</td>
+                        <td>css, js, images, fonts</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-primary">config/</span></td>
+                        <td>Konfiqurasiya faylları və ayarlar</td>
+                        <td>-</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-success">logs/</span></td>
+                        <td>Sistem və tətbiq log faylları</td>
+                        <td>app, cat, database</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-warning">docs/</span></td>
+                        <td>Sənədlər və təlimatlar</td>
+                        <td>user_manual, technical</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-info">output/</span></td>
+                        <td>Sistem çıxışları və hesabatlar</td>
+                        <td>reports, results</td>
+                    </tr>
+                    <tr>
+                        <td><span class="badge badge-primary">temp/</span></td>
+                        <td>Müvəqqəti fayllar</td>
+                        <td>-</td>
+                    </tr>
+                </table>
+
+                <h3>1.3 Mövcud Faylların Köçürülməsi</h3>
+                
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># Excel faylını data/raw qovluğuna köçürürük</span>
+<span class="command">mv</span> Tam_baza_5.xlsx data/raw/
+
+<span class="comment"># Mövcud şəkilləri www/images qovluğuna köçürürük</span>
+<span class="command">mv</span> www/* www/images/ 2>/dev/null || true
+
+<span class="comment"># Köhnə boş www qovluğunu silirik</span>
+<span class="command">rmdir</span> www 2>/dev/null || true</pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li><code>mv</code> - move, fayl və ya qovluqları köçürmək/adını dəyişmək əmri</li>
+                        <li><code>2>/dev/null</code> - xəta mesajlarını gizlədir (stderr-i null-a yönləndirir)</li>
+                        <li><code>|| true</code> - əgər əmr uğursuz olarsa, ümumi icranı dayandırmır</li>
+                        <li><code>rmdir</code> - remove directory, boş qovluqları silir</li>
+                    </ul>
+                </div>
+
+                <h3>1.4 Əsas Fayl Şablonlarının Yaradılması</h3>
+                
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># R modulları</span>
+<span class="command">touch</span> R/modules/mod_login.R
+<span class="command">touch</span> R/modules/mod_test_interface.R
+<span class="command">touch</span> R/modules/mod_results.R
+
+<span class="comment"># Utility funksiyalar</span>
+<span class="command">touch</span> R/utils/database_functions.R
+<span class="command">touch</span> R/utils/cat_functions.R
+
+<span class="comment"># CAT mühərriki</span>
+<span class="command">touch</span> R/cat_engine/item_selection.R
+<span class="command">touch</span> R/cat_engine/ability_estimation.R
+
+<span class="comment"># Konfiqurasiya</span>
+<span class="command">touch</span> config/database.R
+<span class="command">touch</span> config/app_settings.R
+
+<span class="comment"># SQL skriptlər</span>
+<span class="command">touch</span> sql/postgresql/create_tables.sql
+<span class="command">touch</span> sql/postgresql/insert_items.sql
+<span class="command">touch</span> sql/sqlite/create_local_tables.sql
+
+<span class="comment"># Git və sənədlər</span>
+<span class="command">touch</span> .gitignore
+<span class="command">touch</span> README.md</pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <code>touch</code> əmri boş fayl yaradır. Əgər fayl artıq varsa, yalnız onun tarixini yeniləyir.
+                </div>
+
+            </div>
+
+            <!-- Vizual Struktur -->
+            <div class="section">
+                <h2>🌳 Layihənin Tam Vizual Strukturu</h2>
+                
+                <div class="tree-structure">
+<pre>CAT_Noyabr/
+│
+├── <span class="file">app.R</span>                          <span class="comment"># Əsas Shiny tətbiqi</span>
+├── <span class="file">CAT_Noyabr.Rproj</span>               <span class="comment"># RStudio layihə faylı</span>
+├── <span class="file">.gitignore</span>                     <span class="comment"># Git ignore faylı</span>
+├── <span class="file">README.md</span>                      <span class="comment"># Layihə sənədləşməsi</span>
+│
+├── <span class="folder">📁 R/</span>                             <span class="comment"># R funksiyaları və modulları</span>
+│   ├── <span class="folder">📁 modules/</span>                   <span class="comment"># Shiny modulları</span>
+│   │   ├── <span class="file">mod_login.R</span>           <span class="comment"># Giriş modulu</span>
+│   │   ├── <span class="file">mod_test_interface.R</span>  <span class="comment"># Test interfeysi modulu</span>
+│   │   └── <span class="file">mod_results.R</span>         <span class="comment"># Nəticələr modulu</span>
+│   │
+│   ├── <span class="folder">📁 utils/</span>                     <span class="comment"># Köməkçi funksiyalar</span>
+│   │   ├── <span class="file">database_functions.R</span>  <span class="comment"># DB əməliyyatları</span>
+│   │   └── <span class="file">cat_functions.R</span>       <span class="comment"># CAT funksiyaları</span>
+│   │
+│   └── <span class="folder">📁 cat_engine/</span>                <span class="comment"># CAT mühərriki</span>
+│       ├── <span class="file">item_selection.R</span>      <span class="comment"># Sual seçimi alqoritmləri</span>
+│       └── <span class="file">ability_estimation.R</span>  <span class="comment"># Qabiliyyət qiymətləndirmə</span>
+│
+├── <span class="folder">📁 data/</span>                          <span class="comment"># Məlumatlar</span>
+│   ├── <span class="folder">📁 raw/</span>                       <span class="comment"># Xam məlumatlar</span>
+│   │   └── <span class="file">Tam_baza_5.xlsx</span>       <span class="comment"># Orijinal sual bazası</span>
+│   ├── <span class="folder">📁 processed/</span>                <span class="comment"># Emal edilmiş məlumatlar</span>
+│   └── <span class="folder">📁 backup/</span>                   <span class="comment"># Ehtiyat nüsxələr</span>
+│
+├── <span class="folder">📁 sql/</span>                           <span class="comment"># SQL skriptlər</span>
+│   ├── <span class="folder">📁 postgresql/</span>               <span class="comment"># PostgreSQL skriptləri</span>
+│   │   ├── <span class="file">create_tables.sql</span>     <span class="comment"># Cədvəl yaratma</span>
+│   │   └── <span class="file">insert_items.sql</span>      <span class="comment"># Sualların yüklənməsi</span>
+│   ├── <span class="folder">📁 sqlite/</span>                   <span class="comment"># SQLite skriptləri</span>
+│   │   └── <span class="file">create_local_tables.sql</span> <span class="comment"># Lokal cədvəllər</span>
+│   └── <span class="folder">📁 migrations/</span>               <span class="comment"># Miqrasiya skriptləri</span>
+│
+├── <span class="folder">📁 www/</span>                           <span class="comment"># Web interfeysi faylları</span>
+│   ├── <span class="folder">📁 css/</span>                       <span class="comment"># CSS stilləri</span>
+│   ├── <span class="folder">📁 js/</span>                        <span class="comment"># JavaScript faylları</span>
+│   ├── <span class="folder">📁 images/</span>                    <span class="comment"># Şəkillər (36 fayl)</span>
+│   └── <span class="folder">📁 fonts/</span>                     <span class="comment"># Xüsusi şriftlər</span>
+│
+├── <span class="folder">📁 config/</span>                        <span class="comment"># Konfiqurasiya</span>
+│   ├── <span class="file">database.R</span>              <span class="comment"># DB bağlantı ayarları</span>
+│   └── <span class="file">app_settings.R</span>          <span class="comment"># Tətbiq ayarları</span>
+│
+├── <span class="folder">📁 logs/</span>                          <span class="comment"># Log faylları</span>
+│   ├── <span class="folder">📁 app/</span>                       <span class="comment"># Tətbiq logları</span>
+│   ├── <span class="folder">📁 cat/</span>                       <span class="comment"># CAT proses logları</span>
+│   └── <span class="folder">📁 database/</span>                  <span class="comment"># DB logları</span>
+│
+├── <span class="folder">📁 docs/</span>                          <span class="comment"># Sənədlər</span>
+│   ├── <span class="folder">📁 user_manual/</span>              <span class="comment"># İstifadəçi təlimatı</span>
+│   └── <span class="folder">📁 technical/</span>                <span class="comment"># Texniki sənədlər</span>
+│
+├── <span class="folder">📁 output/</span>                        <span class="comment"># Çıxışlar</span>
+│   ├── <span class="folder">📁 reports/</span>                   <span class="comment"># Hesabatlar</span>
+│   └── <span class="folder">📁 results/</span>                   <span class="comment"># Test nəticələri</span>
+│
+└── <span class="folder">📁 temp/</span>                          <span class="comment"># Müvəqqəti fayllar</span>
+</pre>
+                </div>
+            </div>
+
+            <!-- Git Ignore -->
+            <div class="section">
+                <h2>🔒 .gitignore Faylı</h2>
+                
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="command">cat ></span> .gitignore <span class="command"><<</span> 'EOF'
+<span class="comment"># R specific</span>
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+
+<span class="comment"># Logs</span>
+logs/
+*.log
+
+<span class="comment"># Temporary files</span>
+temp/
+*.tmp
+
+<span class="comment"># Database</span>
+*.sqlite
+*.db
+
+<span class="comment"># Config with sensitive data</span>
+config/credentials.R
+
+<span class="comment"># Backup</span>
+data/backup/
+*.bak
+
+<span class="comment"># Output</span>
+output/
+
+<span class="comment"># MacOS</span>
+.DS_Store
+EOF</pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li><code>cat > fayl << 'EOF'</code> - "here document" sintaksisi, çoxsətirli mətn faylına yazmaq üçün</li>
+                        <li><code>EOF</code> - End Of File, mətnin sonunu göstərir</li>
+                        <li><code>.gitignore</code> - Git versiya nəzarət sistemində izlənilməməli olan faylları göstərir</li>
+                    </ul>
+                </div>
+
+                <div class="important">
+                    <strong>⚠️ Əhəmiyyətli:</strong>
+                    .gitignore faylı həssas məlumatları (database credentials, logs, temporary files) 
+                    Git repository-ə əlavə olmaqdan qoruyur.
+                </div>
+            </div>
+
+            <!-- Yoxlama Komandaları -->
+            <div class="section">
+                <h2>🔍 Strukturun Yoxlanılması</h2>
+                
+                <h3>Vizual ağac strukturu (tree)</h3>
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="command">tree -L 3 -I 'images'</span></pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li><code>-L 3</code> - 3 səviyyə dərinliyə qədər göstər</li>
+                        <li><code>-I 'images'</code> - 'images' qovluğunu ignore et (çox şəkil varsa)</li>
+                    </ul>
+                </div>
+
+                <h3>Find əmri ilə axtarış</h3>
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># Bütün qovluqları göstər</span>
+<span class="command">find . -type d -maxdepth 3 | sort</span>
+
+<span class="comment"># Bütün R fayllarını tap</span>
+<span class="command">find . -name "*.R"</span>
+
+<span class="comment"># Bütün SQL fayllarını tap</span>
+<span class="command">find . -name "*.sql"</span></pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li><code>find</code> - fayl və qovluq axtarış əmri</li>
+                        <li><code>-type d</code> - yalnız directories (qovluqlar)</li>
+                        <li><code>-maxdepth 3</code> - maksimum 3 səviyyə dərinlik</li>
+                        <li><code>-name "*.R"</code> - .R uzantılı faylları tap</li>
+                        <li><code>| sort</code> - nəticəni əlifba sırası ilə sırala</li>
+                    </ul>
+                </div>
+
+                <h3>Statistika</h3>
+                <div class="command-block">
+                    <button class="copy-btn" onclick="copyCode(this)">Kopyala</button>
+<pre><span class="comment"># Qovluq sayı</span>
+<span class="command">find . -type d | wc -l</span>
+
+<span class="comment"># R fayl sayı</span>
+<span class="command">find . -name "*.R" | wc -l</span>
+
+<span class="comment"># SQL fayl sayı</span>
+<span class="command">find . -name "*.sql" | wc -l</span>
+
+<span class="comment"># Şəkil fayl sayı</span>
+<span class="command">find www/images -type f 2>/dev/null | wc -l</span></pre>
+                </div>
+                
+                <div class="explanation">
+                    <strong>📖 İzah:</strong>
+                    <code>wc -l</code> (word count -lines) sətir sayını hesablayır. 
+                    <code>find</code> nəticələrini ona göndərdikdə fayl/qovluq sayını alırıq.
+                </div>
+            </div>
+
+            <!-- Terminal Komandaları Lüğəti -->
+            <div class="section">
+                <h2>📚 Terminal Komandaları Lüğəti</h2>
+                
+                <table>
+                    <tr>
+                        <th style="width: 150px;">Komanda</th>
+                        <th>Təyinatı</th>
+                        <th>Misal</th>
+                    </tr>
+                    <tr>
+                        <td><code>cd</code></td>
+                        <td>Change Directory - qovluq dəyişmək</td>
+                        <td><code>cd ~/Desktop</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>mkdir</code></td>
+                        <td>Make Directory - qovluq yaratmaq</td>
+                        <td><code>mkdir -p data/raw</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>touch</code></td>
+                        <td>Boş fayl yaratmaq</td>
+                        <td><code>touch app.R</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>mv</code></td>
+                        <td>Move - fayl köçürmək/adını dəyişmək</td>
+                        <td><code>mv old.txt new.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>cp</code></td>
+                        <td>Copy - fayl kopyalamaq</td>
+                        <td><code>cp file.txt backup/</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>rm</code></td>
+                        <td>Remove - fayl silmək</td>
+                        <td><code>rm file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>rmdir</code></td>
+                        <td>Remove Directory - boş qovluq silmək</td>
+                        <td><code>rmdir temp/</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>ls</code></td>
+                        <td>List - faylları siyahıya almaq</td>
+                        <td><code>ls -lh</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>cat</code></td>
+                        <td>Concatenate - fayl məzmununu göstərmək</td>
+                        <td><code>cat file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>find</code></td>
+                        <td>Fayl və qovluq axtarmaq</td>
+                        <td><code>find . -name "*.R"</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>tree</code></td>
+                        <td>Ağac strukturunda göstərmək</td>
+                        <td><code>tree -L 2</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>wc</code></td>
+                        <td>Word Count - sözləri/sətirləri saymaq</td>
+                        <td><code>wc -l file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>grep</code></td>
+                        <td>Mətndə axtarış etmək</td>
+                        <td><code>grep "test" file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>pwd</code></td>
+                        <td>Print Working Directory - hazırkı qovluq</td>
+                        <td><code>pwd</code></td>
+                    </tr>
+                </table>
+
+                <h3 style="margin-top: 30px;">Pipe və Yönləndirmə Operatorları</h3>
+                
+                <table>
+                    <tr>
+                        <th style="width: 150px;">Operator</th>
+                        <th>Təyinatı</th>
+                        <th>Misal</th>
+                    </tr>
+                    <tr>
+                        <td><code>|</code></td>
+                        <td>Pipe - bir əmrin çıxışını digərinə göndərir</td>
+                        <td><code>ls | grep ".R"</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>></code></td>
+                        <td>Faylı üzərinə yazmaq (əvvəlki məzmunu silir)</td>
+                        <td><code>echo "test" > file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>>></code></td>
+                        <td>Fayla əlavə etmək (append)</td>
+                        <td><code>echo "line2" >> file.txt</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>2></code></td>
+                        <td>Xəta mesajlarını yönləndirmək</td>
+                        <td><code>command 2> error.log</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>&></code></td>
+                        <td>Həm stdout həm stderr yönləndirmək</td>
+                        <td><code>command &> all.log</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>||</code></td>
+                        <td>Logical OR - əvvəlki uğursuz olarsa sonrakını icra et</td>
+                        <td><code>cmd1 || cmd2</code></td>
+                    </tr>
+                    <tr>
+                        <td><code>&&</code></td>
+                        <td>Logical AND - əvvəlki uğurlu olarsa sonrakını icra et</td>
+                        <td><code>cmd1 && cmd2</code></td>
+                    </tr>
+                </table>
+            </div>
+
+            <!-- Növbəti Addımlar -->
+            <div class="section">
+                <h2>🚀 Növbəti Mərhələlər</h2>
+                
+                <div class="success">
+                    <strong>✅ Tamamlandı:</strong>
+                    <ul style="margin-left: 20px; margin-top: 10px;">
+                        <li>Layihə strukturu yaradıldı</li>
+                        <li>Qovluqlar təşkil edildi</li>
+                        <li>Şablon fayllar yaradıldı</li>
+                        <li>Git konfiqurasiyası hazırlandı</li>
+                    </ul>
+                </div>
+
+                <div class="info-box">
+                    <h4>📋 Gələcək Mərhələlər:</h4>
+                    <ol style="margin-left: 20px; margin-top: 10px;">
+                        <li><strong>Mərhələ 2:</strong> Excel məlumatlarının oxunması və strukturun yoxlanılması</li>
+                        <li><strong>Mərhələ 3:</strong> PostgreSQL bazasının qurulması və cədvəl yaradılması</li>
+                        <li><strong>Mərhələ 4:</strong> Məlumatların PostgreSQL-ə yüklənməsi</li>
+                        <li><strong>Mərhələ 5:</strong> SQLite lokal bazasının yaradılması</li>
+                        <li><strong>Mərhələ 6:</strong> R funksiyalarının yazılması (database_functions.R)</li>
+                        <li><strong>Mərhələ 7:</strong> CAT mühərrikinin hazırlanması (item_selection, ability_estimation)</li>
+                        <li><strong>Mərhələ 8:</strong> Shiny modullarının yazılması</li>
+                        <li><strong>Mərhələ 9:</strong> UI/UX dizaynının hazırlanması (CSS, JS)</li>
+                        <li><strong>Mərhələ 10:</strong> Əsas app.R faylının yazılması və inteqrasiya</li>
+                    </ol>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div style="text-align: center; padding: 30px; background: #f8f9fa; border-radius: 10px; margin-top: 40px;">
+                <p style="color: #666; margin-bottom: 10px;">
+                    <strong>CAT Layihəsi</strong> | Azerbaijan Education Institute
+                </p>
+                <p style="color: #999; font-size: 0.9em;">
+                    Hazırladı: Tariyel Talıbov | Tarix: 2025
+                </p>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        function copyCode(button) {
+            const codeBlock = button.nextElementSibling;
+            const code = codeBlock.textContent;
+            
+            navigator.clipboard.writeText(code).then(() => {
+                button.textContent = 'Kopyalandı ✓';
+                button.style.background = '#48bb78';
+                
+                setTimeout(() => {
+                    button.textContent = 'Kopyala';
+                    button.style.background = '#4a5568';
+                }, 2000);
+            });
+        }
+
+        // Smooth scroll
+        document.querySelectorAll('a[href^="#"]').forEach(anchor => {
+            anchor.addEventListener('click', function (e) {
+                e.preventDefault();
+                const target = document.querySelector(this.getAttribute('href'));
+                if (target) {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            });
+        });
+    </script>
+</body>
+</html>

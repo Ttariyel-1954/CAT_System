@@ -1,0 +1,73 @@
+# ============================================
+# Tətbiq Ayarları
+# ============================================
+
+# CAT Test Parametrləri
+CAT_SETTINGS <- list(
+  # Test uzunluğu
+  min_items = 10,
+  max_items = 20,
+  default_items = 15,
+  
+  # Dayanma qaydası
+  stopping_rule = "fixed_length",  # fixed_length, se_threshold, max_info
+  se_threshold = 0.3,               # SE < 0.3 olarsa dayanır
+  
+  # Başlanğıc parametrləri
+  initial_theta = 0,
+  initial_se = 2,
+  
+  # Item seçimi
+  selection_method = "MFI",         # MFI (Maximum Fisher Information)
+  content_balancing = TRUE,
+  
+  # Exposure control
+  max_exposure_rate = 0.25,
+  
+  # Theta hüdudları
+  theta_min = -4,
+  theta_max = 4
+)
+
+# UI Parametrləri
+UI_SETTINGS <- list(
+  # Rənglər
+  primary_color = "#667eea",
+  secondary_color = "#764ba2",
+  success_color = "#48bb78",
+  danger_color = "#e53e3e",
+  warning_color = "#ed8936",
+  
+  # Test interfeysi
+  show_progress = TRUE,
+  show_question_number = TRUE,
+  enable_review = FALSE,
+  time_limit_per_item = 120,  # saniyə
+  
+  # Animasiyalar
+  enable_animations = TRUE,
+  transition_speed = 300  # millisaniyə
+)
+
+# Hesablama parametrləri
+SCORING_SETTINGS <- list(
+  # Scaled score metodları
+  scale_mean = 500,
+  scale_sd = 100,
+  
+  # Performans səviyyələri (theta əsasında)
+  performance_levels = list(
+    advanced = list(min_theta = 1.5, label = "Yüksək", color = "#48bb78"),
+    proficient = list(min_theta = 0.5, label = "Yaxşı", color = "#4299e1"),
+    basic = list(min_theta = -0.5, label = "Orta", color = "#ed8936"),
+    below_basic = list(min_theta = -Inf, label = "Zəif", color = "#e53e3e")
+  )
+)
+
+# Log parametrləri
+LOG_SETTINGS <- list(
+  enable_logging = TRUE,
+  log_level = "INFO",  # DEBUG, INFO, WARNING, ERROR
+  log_to_file = TRUE,
+  log_dir = "logs/app"
+)

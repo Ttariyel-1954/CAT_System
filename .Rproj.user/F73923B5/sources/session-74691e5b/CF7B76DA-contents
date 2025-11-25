@@ -1,0 +1,31 @@
+# R specific
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+
+# Logs
+logs/
+*.log
+
+# Temporary files
+temp/
+*.tmp
+
+# Database
+*.sqlite
+*.db
+
+# Config with sensitive data
+config/credentials.R
+
+# Backup
+data/backup/
+*.bak
+
+# Output
+output/
+
+# MacOS
+.DS_Store

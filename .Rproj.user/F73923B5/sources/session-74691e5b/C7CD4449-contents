@@ -1,0 +1,97 @@
+# ============================================
+# Database Funksiyaları - PostgreSQL
+# ============================================
+
+library(DBI)
+library(dplyr)
+
+source("config/database.R")
+
+# ========================================
+# Items (Suallar) Funksiyaları
+# ========================================
+
+get_all_items <- function() {
+  con <- get_postgres_connection()
+  on.exit(dbDisconnect(con))
+  
+  items <- dbReadTable(con, "items")
+  return(items)
+}
+
+# ========================================
+# Test Session Funksiyaları
+# ========================================
+
+create_test_session <- function(student_code, student_name = NULL, 
+                               school_name = NULL, grade_level = NULL) {
+  con <- get_postgres_connection()
+  on.exit(dbDisconnect(con))
+  
+  dbExecute(con, "
+    INSERT INTO test_sessions (
+      student_code, 
+      theta_estimate, 
+      theta_se,
+      status
+    ) VALUES ($1, 0.0, 2.0, 'active')
+  ", params = list(student_code))
+  
+  session_id <- dbGetQuery(con, "SELECT lastval() as id")$id
+  return(session_id)
+}
+
+update_test_session <- function(session_id, final_theta, final_se,
+                               total_items, correct_items, 
+                               scaled_score, performance_level) {
+  con <- get_postgres_connection()
+  on.exit(dbDisconnect(con))
+  
+  dbExecute(con, "
+    UPDATE test_sessions SET
+      completed_at = NOW(),
+      theta_estimate = $1,
+      theta_se = $2,
+      current_item_number = $3,
+      status = 'completed'
+    WHERE session_id = $4
+  ", params = list(final_theta, final_se, total_items, session_id))
+}
+
+# ========================================
+# Response Funksiyaları
+# ========================================
+
+save_response <- function(session_id, item_id, item_position,
+                         selected_answer, is_correct,
+                         theta_before, theta_after,
+                         se_before, se_after) {
+  con <- get_postgres_connection()
+  on.exit(dbDisconnect(con))
+  
+  dbExecute(con, "
+    INSERT INTO responses (
+      session_id, item_id, item_position,
+      selected_answer, is_correct,
+      theta_before, theta_after,
+      se_before, se_after
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+  ", params = list(session_id, item_id, item_position, selected_answer, 
+                   as.integer(is_correct), theta_before, theta_after, 
+                   se_before, se_after))
+}
+
+get_session_responses <- function(session_id) {
+  con <- get_postgres_connection()
+  on.exit(dbDisconnect(con))
+  
+  responses <- dbGetQuery(con, "
+    SELECT r.*, i.difficulty, i.discrimination, i.guessing
+    FROM responses r
+    JOIN items i ON r.item_id = i.item_id
+    WHERE r.session_id = $1
+    ORDER BY r.item_position
+  ", params = list(session_id))
+  
+  return(responses)
+}
